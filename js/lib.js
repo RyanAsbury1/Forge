@@ -1,0 +1,87 @@
+// Shared helpers: UI library re-exports, dates, numbers, ids.
+export {
+  h, html, render, useState, useEffect, useRef, useMemo, useCallback, useLayoutEffect,
+} from './vendor/preact-htm.js';
+
+export const uid = () =>
+  Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+// ---- Dates: always local calendar days as 'YYYY-MM-DD' ----
+const pad = (n) => String(n).padStart(2, '0');
+export const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const parseYmd = (s) => {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, m - 1, d, 12); // noon avoids DST edge cases
+};
+export const today = () => ymd(new Date());
+export const addDays = (s, n) => {
+  const d = parseYmd(s);
+  d.setDate(d.getDate() + n);
+  return ymd(d);
+};
+export const diffDays = (a, b) => Math.round((parseYmd(b) - parseYmd(a)) / 86400000); // b - a
+export const weekday = (s) => parseYmd(s).getDay(); // 0 = Sunday
+export const dateRange = (from, to) => {
+  const out = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+};
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const fmtDate = (s, opts = {}) => {
+  const d = parseYmd(s);
+  const t = today();
+  if (!opts.noRelative) {
+    if (s === t) return 'Today';
+    if (s === addDays(t, -1)) return 'Yesterday';
+    if (s === addDays(t, 1)) return 'Tomorrow';
+  }
+  return `${DOW[d.getDay()]}, ${MON[d.getMonth()]} ${d.getDate()}`;
+};
+export const fmtShort = (s) => {
+  const d = parseYmd(s);
+  return `${MON[d.getMonth()]} ${d.getDate()}`;
+};
+
+// ---- Numbers ----
+export const round = (n, step = 1) => Math.round(n / step) * step;
+export const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+export const fmt = (n, dp = 0) =>
+  n == null || Number.isNaN(n) ? '–' : Number(n).toLocaleString(undefined, {
+    minimumFractionDigits: dp, maximumFractionDigits: dp,
+  });
+export const sum = (arr, f = (x) => x) => arr.reduce((a, x) => a + (f(x) || 0), 0);
+export const mean = (arr) => (arr.length ? sum(arr) / arr.length : null);
+export const num = (v) => {
+  if (v === '' || v == null) return null;
+  const n = parseFloat(String(v).replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+};
+export const fmtTime = (sec) => {
+  const s = Math.max(0, Math.round(sec));
+  return `${Math.floor(s / 60)}:${pad(s % 60)}`;
+};
+
+export const cls = (...xs) => xs.filter(Boolean).join(' ');
+
+// Least-squares slope of y over x. Returns null with fewer than 2 points.
+export function linreg(points) {
+  const n = points.length;
+  if (n < 2) return null;
+  const mx = mean(points.map((p) => p[0]));
+  const my = mean(points.map((p) => p[1]));
+  let sxy = 0;
+  let sxx = 0;
+  for (const [x, y] of points) {
+    sxy += (x - mx) * (y - my);
+    sxx += (x - mx) ** 2;
+  }
+  if (sxx === 0) return null;
+  const slope = sxy / sxx;
+  return { slope, intercept: my - slope * mx };
+}
+
+export const haptic = () => {
+  try { navigator.vibrate?.(10); } catch { /* iOS ignores */ }
+};

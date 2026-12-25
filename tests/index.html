@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Forge tests</title>
+<style>body{font:14px system-ui;background:#111;color:#eee;padding:16px} .ok{color:#53c556} .fail{color:#eb6263} pre{white-space:pre-wrap}</style></head>
+<body>
+<h1>Forge algorithm tests</h1>
+<pre id="out"></pre>
+<script type="module">
+import { defaultState } from '../js/store.js';
+import { addDays, today } from '../js/lib.js';
+import { expenditureSeries, computeTargets, trendSeries, runCheckInIfDue } from '../js/nutrition/algo.js';
+import { scale, recipeToFood } from '../js/nutrition/foods.js';
+import {
+  buildMesocycle, computeTargets as liftTargets, setDelta, createSession, finishSession,
+  plannedSets, platesPerSide, warmups, nextSession, rirFor, startDeloadNow, weekVolume, DEFAULT_PRIORITIES,
+} from '../js/training/engine.js';
+import { EXERCISES, MUSCLES } from '../js/training/library.js';
+
+const out = document.getElementById('out');
+const results = [];
+const check = (name, cond, detail = '') => {
+  results.push({ name, pass: !!cond, detail });
+  out.innerHTML += `<span class="${cond ? 'ok' : 'fail'}">${cond ? 'PASS' : 'FAIL'}</span> ${name} ${detail ? `<span style="color:#9c9c9c">(${detail})</span>` : ''}\n`;
+};
+
+// Deterministic noise
+let seed = 42;
+const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+
+// ---- 1. Expenditure converges from a wrong prior ----
+function simulate(trueTdee, intake, days, prior, startW = 200) {
+  const s = defaultState();
+  s.onboarded = true;
+  s._rev = Math.random();
+  s.profile.startExpenditure = prior;
+  const start = addDays(today(), -days);
+  s.createdAt = start;
+  let fat = startW;
+  for (let i = 0; i < days; i += 1) {
+    const d = addDays(start, i);
+    const eat = intake + (rand() - 0.5) * 600;
+    s.foodLog[d] = [{ id: 'x' + i, meal: 0, n: { kcal: eat, protein: 150, carbs: 200, fat: 70 } }];
+    fat += (eat - trueTdee) / 3500;
+    if (rand() < 0.85) s.weights[d] = Math.round((fat + (rand() - 0.5) * 3) * 10) / 10; // ±1.5 lb water noise, 85% weigh-in rate
+  }
+  return s;
+}
+{
+  const s = simulate(2600, 2100, 42, 2200);
+  const e = expenditureSeries(s);
+  check('Expenditure converges toward true 2600 from a 2200 prior after 6 weeks', Math.abs(e.current - 2600) < 175, `estimate ${Math.round(e.current)}`);
+  const s2 = simulate(2400, 2900, 42, 2700);
+  const e2 = expenditureSeries(s2);
+  check('Expenditure converges on a bulk (true 2400, prior 2700)', Math.abs(e2.current - 2400) < 175, `estimate ${Math.round(e2.current)}`);
+  const s3 = simulate(2500, 2500, 10, 2500);
+  const e3 = expenditureSeries(s3);
+  check('Stable at maintenance with little data', Math.abs(e3.current - 2500) < 120, `estimate ${Math.round(e3.current)}`);
+  const smooth = e.series.slice(1).every((x, i) => Math.abs(x.tdee - e.series[i].tdee) <= Math.max(40, 0.02 * e.series[i].tdee) + 0.01);
+  check('Expenditure moves smoothly day to day', smooth);
+}
+
+// ---- 2. Trend weight ----
+{
+  const w = { [addDays(today(), -2)]: 200, [addDays(today(), -1)]: 210 };
+  const t = trendSeries(w);
+  check('Trend weight smooths (200 then 210 → 201)', Math.abs(t[t.length - 1].trend - 201) < 0.01, `${t[t.length - 1].trend}`);
+}
+
+// ---- 3. Targets ----
+{
+  const s = defaultState();
+  s.goal = { ...s.goal, type: 'lose', ratePct: 0.5, dietStyle: 'balanced', proteinPerLb: 1 };
+  const t = computeTargets(s, 2800, 200);
+  check('Cut: 0.5%/wk at 200 lb = -1 lb/wk ≈ 500 kcal deficit', Math.abs(t.kcal - 2300) <= 15, `${t.kcal} kcal`);
+  check('Protein 1 g/lb', t.protein === 200, `${t.protein} g`);
+  check('Macros add up to calories', Math.abs(t.protein * 4 + t.carbs * 4 + t.fat * 9 - t.kcal) <= 10);
+  s.goal.dietStyle = 'keto';
+  const k = computeTargets(s, 2800, 200);
+  check('Keto keeps carbs at 30 g', k.carbs === 30, `${k.carbs} g`);
+  s.goal = { ...s.goal, type: 'lose', ratePct: 1.0 };
+  s.profile.sex = 'female';
+  const low = computeTargets(s, 1500, 130);
+  check('Calorie floor respected', low.kcal >= 1200, `${low.kcal}`);
+}
+{
+  const s = defaultState();
+  s.onboarded = true;
+  s._rev = 'ci1';
+  s.weights[today()] = 190;
+  runCheckInIfDue(s);
+  check('First run creates targets', !!s.targets && s.checkIns.length === 1);
+  const before = s.targets.kcal;
+  s.targets.date = addDays(today(), -8);
+  s._rev = 'ci2';
+  const ci = runCheckInIfDue(s);
+  check('Weekly check-in runs when due', !!ci && s.checkIns.length === 2, `prev ${before}, new ${s.targets.kcal}`);
+}
+
+// ---- 4. Foods ----
+{
+  const n = scale({ kcal: 165, protein: 31 }, 113);
+  check('Scaling per-100 g nutrients', Math.round(n.kcal) === 186 && Math.round(n.protein) === 35);
+  const r = recipeToFood({ id: 'r', name: 'R', servings: 2, cookedWeight: 400, items: [{ grams: 200, food: { per100: { kcal: 100 } } }, { grams: 300, food: { per100: { kcal: 200 } } }] });
+  check('Recipe: 800 kcal over 400 g cooked, 2 servings → 400 kcal/serving', Math.round(scale(r.per100, r.servings[0].g).kcal) === 400);
+}
+
+// ---- 5. Mesocycle builder ----
+{
+  const s = defaultState();
+  const pr = { ...DEFAULT_PRIORITIES, chest: 'focus', biceps: 'focus' };
+  const m = buildMesocycle(s, { daysPerWeek: 4, splitKey: 'ul4', weeks: 4, priorities: pr, emphasis: { chest: ['upper'], biceps: ['long'] } });
+  const chestSlots = m.days.flatMap((d) => d.slots).filter((x) => x.muscle === 'chest');
+  const upperFirst = m.days.filter((d) => d.slots.some((x) => x.muscle === 'chest'))
+    .every((d) => EXERCISES[d.slots.find((x) => x.muscle === 'chest').exerciseId].regions.includes('upper'));
+  check('Upper-chest emphasis: each chest day leads with an upper-chest exercise', upperFirst,
+    chestSlots.map((x) => EXERCISES[x.exerciseId].name).join(', '));
+  const bi = m.days.flatMap((d) => d.slots).filter((x) => x.muscle === 'biceps').map((x) => EXERCISES[x.exerciseId]);
+  check('Long-head biceps emphasis picks a long-head exercise', bi.some((e) => e.regions.includes('long')), bi.map((e) => e.name).join(', '));
+  const vol = weekVolume(m, 1);
+  check('Focus chest starts above MEV (≥ 12 sets)', vol.chest >= 12, `${vol.chest} sets`);
+  check('Chest trained twice a week', m.days.filter((d) => d.slots.some((x) => x.muscle === 'chest')).length === 2);
+  check('Focus muscle first in its session', m.days.filter((d) => d.slots.some((x) => x.muscle === 'chest')).every((d) => ['chest', 'biceps'].includes(d.slots[0].muscle)));
+  check('Skipped muscles get no sets', !vol.front_delts && !vol.forearms);
+  check('RIR schedule 3→0 over 4 weeks', [1, 2, 3, 4].map((w) => rirFor(m, w)).join() === '3,2,1,0');
+  for (const k of ['fb2', 'fb3', 'fb4', 'ulppl5', 'ul5', 'ppl6', 'ul6']) {
+    const mm = buildMesocycle(s, { daysPerWeek: 4, splitKey: k, weeks: 5, priorities: DEFAULT_PRIORITIES });
+    const v = weekVolume(mm, 1);
+    check(`Split ${k} builds with all priority muscles`, ['chest', 'back', 'quads', 'hamstrings', 'side_delts', 'biceps', 'triceps'].every((x) => v[x] > 0), JSON.stringify(v));
+  }
+  for (const k of ['ul4', 'ul5', 'ulppl5', 'ul6', 'ppl6']) {
+    const mm = buildMesocycle(s, { daysPerWeek: 4, splitKey: k, weeks: 4, sessionMinutes: 60, priorities: { ...DEFAULT_PRIORITIES, chest: 'focus' } });
+    const loads = mm.days.map((d) => d.slots.reduce((a, x) => a + x.sets, 0));
+    check(`Split ${k} sessions fit 60 min (≤ 20 sets each)`, Math.max(...loads) <= 20, loads.join(' / '));
+  }
+}
+
+// ---- 6. Load / rep progression ----
+function stateWithHistory(sets, rirTarget, { equip } = {}) {
+  const s = defaultState();
+  const meso = { id: 'm1', weeks: 4, days: [{ id: 'd', name: 'A', slots: [{ id: 'sl', muscle: 'chest', exerciseId: 'db_bench', sets: 3, repMin: 8, repMax: 12 }] }], weekSets: {}, sessions: {}, flags: {}, priorities: { chest: 'grow' } };
+  meso.sessions['1-0'] = { key: '1-0', week: 1, day: 0, status: 'done', rir: rirTarget, date: today(), finishedAt: 1, exercises: [{ slotId: 'sl', exerciseId: 'db_bench', muscle: 'chest', sets: sets.map(([w, reps, rir]) => ({ w, reps, rir: rir ?? null, done: true })) }], jointPain: {} };
+  s.training.mesocycles.push(meso);
+  return { s, meso };
+}
+{
+  const { s, meso } = stateWithHistory([[70, 10], [70, 9], [70, 8]], 3);
+  const t = liftTargets(s, meso, 2, meso.days[0].slots[0], 3);
+  check('Same weight, +1 rep when RIR drops 3→2', t.sets[0].w === 70 && t.sets[0].reps === 11, `${t.sets[0].w}×${t.sets[0].reps} – ${t.note}`);
+  check('Later sets keep their own fatigue drop', t.sets[2].reps < t.sets[0].reps, t.sets.map((x) => x.reps).join('/'));
+}
+{
+  const { s, meso } = stateWithHistory([[70, 12, 2]], 2);
+  const t = liftTargets(s, meso, 3, meso.days[0].slots[0], 3);
+  check('Beat top of range → weight goes up', t.sets[0].w === 75 && t.sets[0].reps >= 8 && t.sets[0].reps <= 12, `${t.sets[0].w}×${t.sets[0].reps} – ${t.note}`);
+}
+{
+  const { s, meso } = stateWithHistory([[70, 6, 1]], 1);
+  const t = liftTargets(s, meso, 4, meso.days[0].slots[0], 3);
+  check('Fell below range → weight goes down', t.sets[0].w < 70 && t.sets[0].reps >= 8, `${t.sets[0].w}×${t.sets[0].reps} – ${t.note}`);
+}
+{
+  const { s, meso } = stateWithHistory([[70, 10]], 3);
+  meso.sessions['1-0'].jointPain = { sl: 'high' };
+  const t = liftTargets(s, meso, 2, meso.days[0].slots[0], 3);
+  check('Joint pain → lighter weight + swap suggestion', t.sets[0].w < 70 && /joint/i.test(t.note), `${t.sets[0].w} – ${t.note}`);
+}
+{
+  const s = defaultState();
+  const meso = { weeks: 4, days: [], sessions: {} };
+  const t = liftTargets(s, meso, 1, { exerciseId: 'leg_ext', repMin: 10, repMax: 20 }, 3);
+  check('No history → asks you to pick a weight', t.sets[0].w === null && /pick a weight/i.test(t.note));
+}
+
+// ---- 7. Set progression from feedback ----
+check('Recovered early + easy → +2 sets', setDelta({ soreness: 'early', pump: 'mod', workload: 'easy', perf: 'same' }) === 2);
+check('Healed just in time + good + moderate pump → +1', setDelta({ soreness: 'ontime', pump: 'mod', workload: 'good', perf: 'same' }) === 1);
+check('Healed just in time + pushed limits → hold', setDelta({ soreness: 'ontime', pump: 'mod', workload: 'hard', perf: 'same' }) === 0);
+check('First week + pushed limits → hold', setDelta({ pump: 'mod', workload: 'hard', perf: 'same' }) === 0);
+check('Recovered early + pushed limits + low pump → +1', setDelta({ soreness: 'early', pump: 'low', workload: 'hard', perf: 'same' }) === 1);
+check('Still sore → −1', setDelta({ soreness: 'still', pump: 'great', workload: 'good', perf: 'same' }) === -1);
+check('Reps dropped → −1', setDelta({ soreness: 'early', pump: 'mod', workload: 'good', perf: 'worse' }) === -1);
+check('Maintain muscles never add sets', setDelta({ soreness: 'none', workload: 'easy', priority: 'maintain' }) === 0);
+{
+  const s = defaultState();
+  const m = buildMesocycle(s, { daysPerWeek: 4, splitKey: 'ul4', weeks: 4, priorities: DEFAULT_PRIORITIES });
+  m.status = 'active';
+  s.training.mesocycles.push(m);
+  s.training.activeMesoId = m.id;
+  const sess = createSession(s, m, 1, 0);
+  sess.exercises.forEach((e) => e.sets.forEach((x) => { x.w = 100; x.reps = 10; x.done = true; }));
+  const chest = sess.exercises.filter((e) => e.muscle === 'chest');
+  sess.feedback.chest = { pump: 'mod', workload: 'easy' };
+  sess.feedback.back = { pump: 'great', workload: 'too_much' };
+  m.sessions[sess.key] = sess;
+  const chestSlot = m.days[0].slots.find((x) => x.muscle === 'chest');
+  const backSlots = m.days[0].slots.filter((x) => x.muscle === 'back');
+  const before = { chest: m.days[0].slots.filter((x) => x.muscle === 'chest').reduce((a, x) => a + x.sets, 0), back: backSlots.reduce((a, x) => a + x.sets, 0) };
+  finishSession(s, m, sess);
+  const after = { chest: m.days[0].slots.filter((x) => x.muscle === 'chest').reduce((a, x) => a + plannedSets(m, 2, x), 0), back: backSlots.reduce((a, x) => a + plannedSets(m, 2, x), 0) };
+  check('Easy chest workload → +2 chest sets next week', after.chest === before.chest + 2, `${before.chest} → ${after.chest}`);
+  check('"Too much" back workload → −1 back set', after.back === before.back - 1, `${before.back} → ${after.back}`);
+  check('Next session advances to day 2', nextSession(m).week === 1 && nextSession(m).day === 1);
+  check('Deload week halves sets', plannedSets(m, 5, chestSlot) === Math.ceil(chestSlot.sets / 2));
+  startDeloadNow(m);
+  check('Early deload mid-week: rest of week skipped, deload next week', m.deloadWeek === 2 && nextSession(m).week === 2, `deloadWeek ${m.deloadWeek}`);
+}
+
+// ---- 8. Plates & warm-ups ----
+{
+  const s = defaultState();
+  const p = platesPerSide(s, 225);
+  check('225 lb = two 45s per side', p.plates.join() === '45,45' && !p.leftover);
+  const p2 = platesPerSide(s, 190);
+  check('190 lb = 45 + 25 + 2.5 per side', p2.plates.join() === '45,25,2.5');
+  const w = warmups(s, EXERCISES.bb_bench, 225);
+  check('Barbell warm-ups ramp up below working weight', w.length >= 3 && w.every((x) => x.w < 225) && w[0].w === 45, w.map((x) => `${x.w}×${x.reps}`).join(', '));
+}
+
+// ---- 9. Library integrity ----
+{
+  const bad = Object.values(EXERCISES).filter((e) => !MUSCLES[e.muscle] || e.regions.some((r) => !MUSCLES[e.muscle].regions[r]) || !e.how.length || !e.cue);
+  check(`All ${Object.keys(EXERCISES).length} exercises have valid muscle/regions and technique`, !bad.length, bad.map((e) => e.id).join(', '));
+  const noCover = Object.entries(MUSCLES).flatMap(([m, d]) => Object.keys(d.regions).filter((r) => !Object.values(EXERCISES).some((e) => e.muscle === m && e.regions.includes(r))).map((r) => `${m}.${r}`));
+  check('Every muscle region has at least one exercise', !noCover.length, noCover.join(', '));
+}
+
+const failed = results.filter((r) => !r.pass).length;
+out.innerHTML += `\n<b class="${failed ? 'fail' : 'ok'}">${results.length - failed}/${results.length} passed</b>\n`;
+window.__results = results;
+</script>
+</body>
+</html>

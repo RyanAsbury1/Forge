@@ -1,0 +1,139 @@
+// Small SVG time-series chart: lines, dots and bars on one date axis, one y-axis,
+// crosshair + tooltip on touch/hover, legend for 2+ series, optional table view.
+import { html, useEffect, useRef, useState, diffDays, addDays, fmtShort, fmt } from '../lib.js';
+import { Seg } from './components.js';
+
+function niceTicks(lo, hi, count = 4) {
+  const span = hi - lo || 1;
+  const raw = span / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || raw;
+  const start = Math.ceil(lo / step) * step;
+  const out = [];
+  for (let v = start; v <= hi + 1e-9; v += step) out.push(Math.round(v * 1000) / 1000);
+  return out;
+}
+
+export const RANGES = [['30', '1M'], ['90', '3M'], ['180', '6M'], ['365', '1Y'], ['all', 'All']];
+export function RangePicker({ value, onChange }) {
+  return html`<${Seg} small options=${RANGES} value=${value} onChange=${onChange} />`;
+}
+export function inRange(points, range, end) {
+  if (range === 'all') return points;
+  const from = addDays(end, -Number(range));
+  return points.filter((p) => p.d >= from);
+}
+
+export function TimeChart({ series, height = 180, yFmt = (v) => fmt(v), unit = '', zero = false }) {
+  const ref = useRef(null);
+  const [w, setW] = useState(340);
+  const [hover, setHover] = useState(null);
+  const [table, setTable] = useState(false);
+  const hasData = series.some((s) => s.points.some((p) => p.v != null));
+  useEffect(() => {
+    if (!ref.current) return undefined;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(200, e.contentRect.width)));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, [hasData]);
+
+  const all = series.flatMap((s) => s.points.filter((p) => p.v != null));
+  if (!all.length) return html`<div ref=${ref} class="empty small">Not enough data yet.</div>`;
+  const dates = [...new Set(series.flatMap((s) => s.points.map((p) => p.d)))].sort();
+  const d0 = dates[0];
+  const d1 = dates[dates.length - 1];
+  const nDays = Math.max(1, diffDays(d0, d1));
+  let lo = Math.min(...all.map((p) => p.v));
+  let hi = Math.max(...all.map((p) => p.v));
+  if (zero) lo = Math.min(0, lo);
+  const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.05 || 1;
+  lo = zero && lo >= 0 ? 0 : lo - pad;
+  hi += pad;
+  const ticks = niceTicks(lo, hi, 4);
+  const L = 44; const R = 8; const T = 8; const B = 22;
+  const pw = w - L - R;
+  const ph = height - T - B;
+  const hasBars = series.some((s) => s.type === 'bars');
+  const barW = hasBars ? Math.max(2, pw / (nDays + 1) - 2) : 0;
+  const x = (d) => L + (hasBars ? barW / 2 + 1 : 0) + (diffDays(d0, d) / nDays) * (pw - (hasBars ? barW + 2 : 0));
+  const y = (v) => T + ph - ((v - lo) / (hi - lo)) * ph;
+  const xTicks = nDays < 2 ? [d0] : [0, 1 / 3, 2 / 3, 1].map((f) => addDays(d0, Math.round(f * nDays)));
+
+  const onMove = (e) => {
+    const rect = ref.current.getBoundingClientRect();
+    const px = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+    const idx = Math.round(((px - L) / pw) * nDays);
+    const d = addDays(d0, Math.max(0, Math.min(nDays, idx)));
+    setHover(d);
+  };
+
+  const linePath = (pts) => {
+    let p = '';
+    let pen = false;
+    for (const pt of pts) {
+      if (pt.v == null) { pen = false; continue; }
+      p += `${pen ? 'L' : 'M'}${x(pt.d).toFixed(1)},${y(pt.v).toFixed(1)}`;
+      pen = true;
+    }
+    return p;
+  };
+  const valueAt = (s, d) => s.points.find((p) => p.d === d)?.v;
+  const showLegend = series.length > 1;
+
+  return html`<div ref=${ref}>
+    ${showLegend && html`<div class="legend">${series.map((s) => html`<span>
+      <i class=${`swatch ${s.type === 'dots' ? 'dotted' : ''}`} style=${`background:${s.color}`}></i>${s.label}</span>`)}</div>`}
+    <div class="chart" onPointerMove=${onMove} onPointerDown=${onMove}
+      onPointerLeave=${() => setHover(null)} onTouchMove=${onMove}>
+      <svg viewBox=${`0 0 ${w} ${height}`} height=${height} role="img"
+        aria-label=${series.map((s) => s.label).join(', ')}>
+        ${ticks.map((t) => html`<g>
+          <line x1=${L} x2=${w - R} y1=${y(t)} y2=${y(t)} stroke="#303030" stroke-width="1" />
+          <text x=${L - 6} y=${y(t) + 4} text-anchor="end" font-size="11" fill="#9c9c9c" class="num">${yFmt(t)}</text>
+        </g>`)}
+        <line x1=${L} x2=${w - R} y1=${T + ph} y2=${T + ph} stroke="#474747" stroke-width="1" />
+        ${xTicks.map((d, i) => html`<text x=${x(d)} y=${height - 6} font-size="11" fill="#9c9c9c"
+          text-anchor=${i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'}>${fmtShort(d)}</text>`)}
+        ${series.map((s) => {
+          if (s.type === 'bars') {
+            return s.points.filter((p) => p.v != null).map((p) => {
+              const top = y(Math.max(p.v, lo));
+              const base = y(Math.max(lo, 0));
+              const hgt = Math.max(1, base - top);
+              return html`<rect x=${x(p.d) - barW / 2} y=${top} width=${barW} height=${hgt}
+                rx=${Math.min(2, barW / 2)} fill=${s.color} opacity=${hover && hover !== p.d ? 0.55 : 1} />`;
+            });
+          }
+          if (s.type === 'dots') {
+            return s.points.filter((p) => p.v != null).map((p) => html`<circle cx=${x(p.d)} cy=${y(p.v)} r="4"
+              fill=${s.color} stroke="#191919" stroke-width="2" />`);
+          }
+          return html`<path d=${linePath(s.points)} fill="none" stroke=${s.color} stroke-width="2"
+            stroke-linejoin="round" stroke-linecap="round" stroke-dasharray=${s.dashed ? '5 4' : undefined} />`;
+        })}
+        ${hover && html`<g>
+          <line x1=${x(hover)} x2=${x(hover)} y1=${T} y2=${T + ph} stroke="#9c9c9c" stroke-width="1" />
+          ${series.filter((s) => s.type !== 'bars' && valueAt(s, hover) != null).map((s) => html`<circle
+            cx=${x(hover)} cy=${y(valueAt(s, hover))} r="5" fill=${s.color} stroke="#191919" stroke-width="2" />`)}
+        </g>`}
+      </svg>
+      ${hover && html`<div class="tip" style=${`left:${Math.min(Math.max(0, x(hover) - 60), w - 140)}px`}>
+        <div class="muted">${fmtShort(hover)}</div>
+        ${series.map((s) => {
+          const v = valueAt(s, hover);
+          return v == null ? null : html`<div><span class="dot" style=${`background:${s.color}`}></span> ${s.label}: <b class="num">${yFmt(v)}${unit}</b></div>`;
+        })}
+      </div>`}
+    </div>
+    <div class="row between mt8">
+      <span></span>
+      <button class="link-btn small" onClick=${() => setTable(!table)} aria-expanded=${table}>${table ? 'Hide table' : 'Show table'}</button>
+    </div>
+    ${table && html`<div style="max-height:260px;overflow:auto">
+      <table class="data"><thead><tr><th>Date</th>${series.map((s) => html`<th>${s.label}</th>`)}</tr></thead>
+      <tbody>${[...dates].reverse().map((d) => html`<tr><td>${fmtShort(d)}</td>${series.map((s) => {
+        const v = valueAt(s, d);
+        return html`<td>${v == null ? '–' : yFmt(v)}</td>`;
+      })}</tr>`)}</tbody></table></div>`}
+  </div>`;
+}
