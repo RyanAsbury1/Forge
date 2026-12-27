@@ -1,6 +1,6 @@
 import { html, useState, fmtShort } from '../lib.js';
 import { update, useStore } from '../store.js';
-import { MUSCLES, getExercise } from '../training/library.js';
+import { MUSCLES, getExercise, groupLabel, exerciseAreas } from '../training/library.js';
 import {
   nextSession, rirFor, deloadWeek, totalWeeks, sessionKey, skipSession, startDeloadNow,
   cloneMesocycle, SPLITS,
@@ -52,6 +52,12 @@ export function Train() {
   const ns = meso ? nextSession(meso) : null;
   const past = s.training.mesocycles.filter((m) => m.id !== meso?.id).slice().reverse();
 
+  const deleteMeso = (m) => {
+    const n = Object.values(m.sessions).filter((x) => x.status === 'done').length;
+    if (!confirm(`Delete "${m.name}"?\n\nIts ${n} logged workout${n === 1 ? '' : 's'} will be removed too, including from strength history and next-weight suggestions. This can't be undone.`)) return;
+    update((st) => { st.training.mesocycles = st.training.mesocycles.filter((x) => x.id !== m.id); });
+    toast('Mesocycle deleted');
+  };
   const planNext = (rotate) => {
     update((st) => { st.training.draft = cloneMesocycle(st, activeMeso(st), { rotate }); st.training.builder = { ...(st.training.builder || {}), step: 2 }; });
     go('/train/build');
@@ -61,7 +67,7 @@ export function Train() {
   if (!meso) {
     main = html`<div class="card">
       <h2>Build your first mesocycle</h2>
-      <p class="small muted mt8">Choose your schedule, the muscles you want to grow (and which parts of them), and the app builds a routine with RP-style volume and progression.</p>
+      <p class="small muted mt8">Tell it what you want to grow most (and which parts, like upper chest or side delts), pick your schedule, and the app builds a routine around it with RP-style volume and progression.</p>
       <button class="btn primary block mt12" onClick=${() => go('/train/build')}>${draft ? 'Continue building' : 'Build a routine'}</button>
     </div>`;
   } else if (meso.status === 'complete' || !ns) {
@@ -91,7 +97,8 @@ export function Train() {
       <div class="card">
         <div class="card-title"><h3>Next workout</h3><span class=${`tag ${isDeload ? 'warn' : 'accent'}`}>${isDeload ? 'Deload' : `Week ${ns.week} · ${rirFor(meso, ns.week)} RIR`}</span></div>
         <div class="mid-num">${day.name}</div>
-        <ul class="plain small muted mt8">${day.slots.map((sl) => html`<li>${getExercise(s, sl.exerciseId)?.name} <span class="tag">${MUSCLES[sl.muscle].label}</span></li>`)}</ul>
+        <div class="mt8">${day.slots.map((sl) => html`<div class="row between" style="padding:5px 0">
+          <span class="small">${getExercise(s, sl.exerciseId)?.name}</span><span class="tag">${((getExercise(s, sl.exerciseId) && exerciseAreas(getExercise(s, sl.exerciseId))[0]?.label) || groupLabel(sl.muscle)).replace(/\s*\(.*\)/, '')}</span></div>`)}</div>
         <div class="row mt12">
           <button class="btn primary grow" onClick=${() => go('/train/workout')}>${ns.active ? 'Resume workout' : 'Start workout'}</button>
           ${!ns.active && html`<button class="btn" onClick=${() => confirm(`Skip ${day.name} this week? Next week's sets stay the same.`) && update((st) => skipSession(activeMeso(st), ns.week, ns.day))}>Skip</button>`}
@@ -100,7 +107,7 @@ export function Train() {
       <div class="card"><div class="card-title"><h3>${meso.name}</h3></div><${WeekGrid} meso=${meso} ns=${ns} /></div>
       <div class="card"><div class="card-title"><h3>Week ${Math.min(ns.week, totalWeeks(meso))} volume</h3></div><${VolumeSummary} meso=${meso} week=${ns.week} /></div>
       <div class="row">
-        <button class="btn grow" onClick=${() => go('/train/edit')}>Edit routine</button>
+        <button class="btn grow" onClick=${() => go('/train/edit')}>View & edit routine</button>
         <button class="btn grow danger" onClick=${() => confirm('End this mesocycle now? History is kept.') && update((st) => { activeMeso(st).status = 'complete'; })}>End mesocycle</button>
       </div>`;
   }
@@ -110,10 +117,16 @@ export function Train() {
     ${main}
     <${HowItWorks} />
     ${past.length > 0 && html`<div class="section-label">Past mesocycles</div>
-      <div class="list">${past.map((m) => html`<div class="list-item">
-        <div class="grow"><div>${m.name}</div><div class="small muted">${SPLITS[m.splitKey]?.label || ''} · started ${m.startDate ? fmtShort(m.startDate) : '–'} · ${Object.values(m.sessions).filter((x) => x.status === 'done').length} sessions</div></div>
-        <button class="btn small" onClick=${() => { update((st) => { st.training.draft = cloneMesocycle(st, m); st.training.builder = { ...(st.training.builder || {}), step: 2 }; }); go('/train/build'); }}>Reuse</button>
-      </div>`)}</div>`}
+      <div class="list">${past.map((m) => {
+        const n = Object.values(m.sessions).filter((x) => x.status === 'done').length;
+        return html`<div class="list-item">
+          <div class="grow"><div>${m.name}</div><div class="tiny muted">${SPLITS[m.splitKey]?.label || ''} · started ${m.startDate ? fmtShort(m.startDate) : '–'} · ${n} session${n === 1 ? '' : 's'}</div></div>
+          <button class="btn small" onClick=${() => { update((st) => { st.training.draft = cloneMesocycle(st, m); st.training.builder = { ...(st.training.builder || {}), step: 2 }; }); go('/train/build'); }}>Reuse</button>
+          <button class="icon-btn" aria-label=${`Delete ${m.name}`} style="color:var(--bad)" onClick=${() => deleteMeso(m)}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+          </button>
+        </div>`;
+      })}</div>`}
   </div>`;
 }
 
@@ -124,8 +137,7 @@ export function EditRoutine() {
   const ns = nextSession(meso);
   const week = ns?.week || 1;
   return html`<div class="screen">
-    <${Header} backTo="/train" title="Edit routine" sub=${`Changes apply from week ${week} on`} />
-    <p class="small muted">Swap exercises (for example if one hurts or you want a different area of the muscle), change sets for this week, or adjust rep ranges.</p>
+    <${Header} backTo="/train" title="Routine" sub=${`Changes apply from week ${week} on. Tap an exercise to swap it.`} />
     <${DayEditor} meso=${meso} mode="active" week=${week} mutate=${(fn) => update((st) => fn(activeMeso(st)))} />
   </div>`;
 }

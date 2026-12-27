@@ -30,8 +30,9 @@ function Menu() {
   ];
   return html`<div class="screen">
     <${Header} title="More" />
-    <div class="list">${items.map(([href, label, sub]) => html`<a class="list-item" href=${`#${href}`} style="text-decoration:none">
+    <div class="list">${items.map(([href, label, sub]) => html`<a class="list-item" href=${`#${href}`}>
       <div class="grow">${label}</div><span class="small muted">${sub}</span><span class="chev">›</span></a>`)}</div>
+    <div class="list"><a class="list-item danger" href="#/more/reset"><div class="grow">Reset app</div><span class="chev">›</span></a></div>
     <p class="tiny muted center">Forge · data stored on this device only</p>
   </div>`;
 }
@@ -236,14 +237,42 @@ function Backup() {
       <label class="btn block">Choose backup file<input type="file" accept="application/json,.json" style="display:none" onChange=${doImport} /></label>
     </div>
     <div class="card">
-      <h3>Erase everything</h3>
-      <button class="btn danger block mt8" onClick=${async () => {
-        if (!confirm('Erase ALL data: food logs, weights, workouts, photos? This cannot be undone.')) return;
-        if (!confirm('Really erase everything?')) return;
-        await resetAll();
-        go('/today');
-      }}>Erase all data</button>
+      <h3>Start over</h3>
+      <p class="small muted mt8">Erase everything and go back to setup.</p>
+      <button class="btn danger block mt8" onClick=${() => go('/more/reset')}>Reset app…</button>
     </div>
+  </div>`;
+}
+
+function ResetApp() {
+  const s = useStore();
+  const [busy, setBusy] = useState(false);
+  const mesos = s.training.mesocycles;
+  const workouts = mesos.reduce((a, m) => a + Object.values(m.sessions).filter((x) => x.status === 'done').length, 0);
+  const foodDays = Object.values(s.foodLog).filter((d) => d.length).length;
+  const reset = async () => {
+    if (!confirm('Erase everything in Forge and start over? This can\'t be undone.')) return;
+    if (!confirm('Last check: every log, workout, photo and setting on this phone will be deleted.')) return;
+    setBusy(true);
+    await resetAll();
+    location.hash = '#/today';
+  };
+  return html`<div class="screen">
+    <${Header} backTo="/more" title="Reset app" />
+    <div class="card">
+      <h3>Start over from scratch</h3>
+      <p class="small muted mt8">This permanently erases everything Forge has stored on this phone and takes you back to setup:</p>
+      <ul class="plain small">
+        <li>${foodDays} day${foodDays === 1 ? '' : 's'} of food logs, plus recipes, saved meals and custom foods</li>
+        <li>${Object.keys(s.weights).length} weigh-ins, ${s.measurements.length} measurements and ${s.photos.length} progress photos</li>
+        <li>${mesos.length} mesocycle${mesos.length === 1 ? '' : 's'} with ${workouts} logged workout${workouts === 1 ? '' : 's'}, and your exercise notes</li>
+        <li>Goals, targets, check-ins and settings (including your USDA key)</li>
+      </ul>
+      <p class="small">It can't be undone. Export a backup first if you might want any of it back.</p>
+      <button class="btn block mt12" onClick=${() => go('/more/backup')}>Back up first</button>
+      <button class="btn danger block mt8" disabled=${busy} onClick=${reset}>${busy ? 'Erasing…' : 'Erase everything and start over'}</button>
+    </div>
+    <p class="tiny muted">To delete a single old mesocycle instead, use the trash button next to it under Past mesocycles on the Train tab.</p>
   </div>`;
 }
 
@@ -279,7 +308,7 @@ export function More() {
   const page = path.split('/')[2];
   const pages = {
     goal: Goal, profile: Profile, training: TrainingSettings, landmarks: Landmarks, foods: MyFoods,
-    recipes: Recipes, data: DataSettings, backup: Backup, about: About,
+    recipes: Recipes, data: DataSettings, backup: Backup, about: About, reset: ResetApp,
   };
   const P = pages[page] || Menu;
   return html`<${P} />`;

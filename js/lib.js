@@ -82,6 +82,21 @@ export function linreg(points) {
   return { slope, intercept: my - slope * mx };
 }
 
+// A light tap of haptic feedback. Android uses the Vibration API. iOS Safari has none, but
+// toggling a native switch control plays the system haptic (iOS 18+), so we click a hidden one.
+// It only works during a tap or touch handler.
 export const haptic = () => {
-  try { navigator.vibrate?.(10); } catch { /* iOS ignores */ }
+  try {
+    if (navigator.vibrate) { navigator.vibrate(8); return; }
+    const label = document.createElement('label');
+    label.ariaHidden = 'true';
+    label.style.display = 'none';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.setAttribute('switch', '');
+    label.appendChild(input);
+    document.head.appendChild(label);
+    label.click();
+    label.remove();
+  } catch { /* no haptics */ }
 };

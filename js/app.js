@@ -24,6 +24,8 @@ function App() {
   const { path } = useRoute();
   if (!state.onboarded) return html`<${Onboarding} />`;
   const Screen = ROUTES.find(([p]) => path.startsWith(p))?.[1] || Today;
+  // The workout screen is full-screen (no tab bar) so the rest timer sits at the bottom.
+  document.body.classList.toggle('no-tabbar', path.startsWith('/train/workout'));
   return html`<div class="app"><${Screen} key=${path} /><${TabBar} path=${path} /></div>`;
 }
 

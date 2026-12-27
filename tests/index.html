@@ -13,8 +13,11 @@ import { scale, recipeToFood } from '../js/nutrition/foods.js';
 import {
   buildMesocycle, computeTargets as liftTargets, setDelta, createSession, finishSession,
   plannedSets, platesPerSide, warmups, nextSession, rirFor, startDeloadNow, weekVolume, DEFAULT_PRIORITIES,
+  planFromFocus, compareSplits, defaultFocusAreas,
 } from '../js/training/engine.js';
-import { EXERCISES, MUSCLES } from '../js/training/library.js';
+import {
+  EXERCISES, MUSCLES, GROUPS, GROUP_OF, exerciseAreas, areaMatches, videoQuery, demoUrl,
+} from '../js/training/library.js';
 
 const out = document.getElementById('out');
 const results = [];
@@ -90,7 +93,7 @@ function simulate(trueTdee, intake, days, prior, startW = 200) {
   runCheckInIfDue(s);
   check('First run creates targets', !!s.targets && s.checkIns.length === 1);
   const before = s.targets.kcal;
-  s.targets.date = addDays(today(), -8);
+  s.targets.date = addDays(today(), -14); // a check-in weekday has passed whatever today is
   s._rev = 'ci2';
   const ci = runCheckInIfDue(s);
   check('Weekly check-in runs when due', !!ci && s.checkIns.length === 2, `prev ${before}, new ${s.targets.kcal}`);
@@ -222,6 +225,44 @@ check('Maintain muscles never add sets', setDelta({ soreness: 'none', workload: 
   check(`All ${Object.keys(EXERCISES).length} exercises have valid muscle/regions and technique`, !bad.length, bad.map((e) => e.id).join(', '));
   const noCover = Object.entries(MUSCLES).flatMap(([m, d]) => Object.keys(d.regions).filter((r) => !Object.values(EXERCISES).some((e) => e.muscle === m && e.regions.includes(r))).map((r) => `${m}.${r}`));
   check('Every muscle region has at least one exercise', !noCover.length, noCover.join(', '));
+  const lean = GROUPS.flatMap((g) => g.areas).filter((a) => Object.values(EXERCISES).filter((e) => areaMatches(a, e)).length < 4).map((a) => a.label);
+  check('Every area has at least 4 exercises to choose from', !lean.length, lean.join(', '));
+  check('Every muscle belongs to exactly one group', Object.keys(MUSCLES).every((m) => GROUP_OF[m]) && Object.keys(GROUP_OF).length === Object.keys(MUSCLES).length);
+  check('Shoulders group lists front, side and rear delts', GROUPS.find((g) => g.id === 'shoulders').areas.map((a) => a.label).join() === 'Front delts,Side delts,Rear delts');
+  check('Lateral raise is tagged as Side delts', exerciseAreas(EXERCISES.db_lateral).map((a) => a.label).join() === 'Side delts');
+  check('Every exercise is tagged with at least one area', Object.values(EXERCISES).every((e) => exerciseAreas(e).length > 0),
+    Object.values(EXERCISES).filter((e) => !exerciseAreas(e).length).map((e) => e.id).join(', '));
+  check('Video link searches "how to do <exercise>"', videoQuery(EXERCISES.cable_fly_low) === 'how to do low-to-high cable fly'
+    && demoUrl(EXERCISES.cable_fly_low).includes('search_query=how%20to%20do%20low-to-high%20cable%20fly'), videoQuery(EXERCISES.cable_fly_low));
+  check('No video search mentions Renaissance Periodization', Object.values(EXERCISES).every((e) => !/renaissance/i.test(videoQuery(e))));
+  check('Bracketed names get a clean search', videoQuery(EXERCISES.cable_fly) === 'how to do cable chest fly' && videoQuery(EXERCISES.cyclist_squat) === 'how to do cyclist squat');
+}
+
+// ---- 10. Building around priorities ----
+{
+  const upper = planFromFocus({ focus: { chest: ['chest.upper'] } });
+  check('Prioritizing upper chest: chest is Focus with upper emphasis', upper.priorities.chest === 'focus' && upper.emphasis.chest?.join() === 'upper');
+  const whole = planFromFocus({ focus: { chest: defaultFocusAreas('chest') } });
+  check('Prioritizing whole chest: Focus with no single-area emphasis', whole.priorities.chest === 'focus' && !whole.emphasis.chest);
+  const sh = planFromFocus({ focus: { shoulders: defaultFocusAreas('shoulders') } });
+  check('Prioritizing shoulders focuses side + rear delts by default', sh.priorities.side_delts === 'focus' && sh.priorities.rear_delts === 'focus' && sh.priorities.front_delts !== 'focus');
+  const m = planFromFocus({ focus: { biceps: ['biceps.long'] }, others: 'maintain' });
+  check('"Just maintain" drops the rest to Maintain', m.priorities.biceps === 'focus' && m.priorities.chest === 'maintain' && m.priorities.quads === 'maintain' && m.priorities.front_delts === 'skip');
+  const ov = planFromFocus({ focus: { chest: ['chest.upper'] }, overrides: { calves: 'skip' }, emphasisOverrides: { triceps: ['long'] } });
+  check('Fine-tune overrides apply on top', ov.priorities.calves === 'skip' && ov.emphasis.triceps?.join() === 'long' && ov.emphasis.chest?.join() === 'upper');
+  const s = defaultState();
+  const plan = planFromFocus({ focus: { chest: ['chest.upper'], shoulders: ['side_delts'] } });
+  const cmp = compareSplits(s, { daysPerWeek: 4, sessionMinutes: 60, ...plan });
+  const mm = buildMesocycle(s, { daysPerWeek: 4, splitKey: cmp.best, weeks: 4, sessionMinutes: 60, ...plan });
+  const v = weekVolume(mm, 1);
+  const chestEx = mm.days.flatMap((d) => d.slots).filter((x) => x.muscle === 'chest').map((x) => EXERCISES[x.exerciseId]);
+  check('Built routine gives priorities more sets than default', v.chest >= 12 && v.side_delts > 8, JSON.stringify({ chest: v.chest, side: v.side_delts }));
+  check('Built routine picks upper-chest exercises for upper-chest priority', chestEx.filter((e) => e.regions.includes('upper')).length >= chestEx.length / 2, chestEx.map((e) => e.name).join(', '));
+  check('Priority muscle trained at least twice a week', mm.days.filter((d) => d.slots.some((x) => x.muscle === 'side_delts')).length >= 2);
+  const best = cmp.rows.find((r) => r.key === cmp.best);
+  check('Recommended split has no more overloaded days than the others', cmp.rows.every((r) => best.over <= r.over), JSON.stringify(cmp.rows.map((r) => [r.key, r.loads.join('/')])));
+  const five = compareSplits(s, { daysPerWeek: 5, sessionMinutes: 60, ...plan });
+  check('5 days at 60 min: recommended split fits every session', five.rows.find((r) => r.key === five.best).over === 0, JSON.stringify(five.rows.map((r) => [r.key, r.loads.join('/')])));
 }
 
 const failed = results.filter((r) => !r.pass).length;

@@ -3,7 +3,7 @@
 A personal nutrition coach and hypertrophy trainer that runs as an iPhone Home Screen web app.
 
 - **Nutrition:** log food by search (USDA + Open Food Facts), barcode scan, recipes, saved meals or quick add. Weigh in daily. Each week it re-estimates your real energy expenditure from your intake and weight trend and adjusts your calories and macros toward your goal.
-- **Training:** builds a mesocycle from the muscles you pick (Focus / Grow / Maintain / Skip), lets you emphasize parts of a muscle (upper chest, lats vs. upper back, biceps long head, and so on), and runs it with Renaissance Periodization-style principles: volume landmarks (MEV/MAV/MRV), reps-in-reserve that drop week to week, set changes driven by your soreness, pump and workload feedback, and deloads.
+- **Training:** asks what you most want to grow (whole muscle groups, or parts of them like upper chest, side delts or the biceps long head) and builds a mesocycle around it, then runs it with Renaissance Periodization-style principles: volume landmarks (MEV/MAV/MRV), reps-in-reserve that drop week to week, set changes driven by your soreness, pump and workload feedback, and deloads. Over 200 exercises, grouped by body part and area (Shoulders → front, side and rear delts), each with a technique guide and a YouTube "how to" search. Filter your routine by muscle group to see just those exercises.
 - **In the gym:** every set gets a weight and rep target (go up, hold or come down), plus a rest timer, warm-up sets, plates per side, a technique guide per exercise, and personal notes.
 - **Progress:** trend weight, expenditure, intake vs. target, estimated 1RMs, measurements and progress photos.
 
@@ -59,6 +59,8 @@ Food search uses USDA FoodData Central. Without a key it uses a shared demo key 
 
 Your data lives only on the phone. If you delete the Home Screen app, or iOS clears its storage, the data is gone. Use **More → Backup & restore → Export** every week or two and save the file to iCloud Drive or Files. The Today screen reminds you when a backup is overdue. **Restore** brings a backup back, including onto a new phone.
 
+To delete an old mesocycle, tap the trash button next to it under **Past mesocycles** on the Train tab (its logged workouts go with it). To wipe everything and start from scratch, use **More → Reset app**.
+
 ---
 
 ## How the coaching works
@@ -67,7 +69,7 @@ Your data lives only on the phone. If you delete the Home Screen app, or iOS cle
 
 In simulations with noisy weigh-ins and intake, the estimate is typically within about 100 kcal of the true value after 3–4 weeks, even when the starting guess was 400 kcal off.
 
-**Training.** Each muscle starts its mesocycle near its minimum effective volume (more for Focus muscles). After each session you rate pump and workload, and at the next session for that muscle you rate soreness. That feedback adds sets (up to +2), holds, or removes a set for next week, capped at MRV and about 12 sets per muscle per session. Reps in reserve go 3 → 2 → 1 → 0 across the hard weeks, followed by a deload week at half the sets. If you report joint pain, or your reps drop while you are still sore, the app flags it and can suggest an early deload.
+**Training.** The muscles you pick to prioritize become Focus muscles: they get the most starting sets, are trained at least twice a week, and go first in each session while you're fresh. Everything else either keeps growing or drops to maintenance volume, your choice, and **Fine-tune each muscle** lets you override any of it. The app builds every split that fits your training days and recommends the one whose sessions best fit your time. Each muscle starts its mesocycle near its minimum effective volume (more for Focus muscles). After each session you rate pump and workload, and at the next session for that muscle you rate soreness. That feedback adds sets (up to +2), holds, or removes a set for next week, capped at MRV and about 12 sets per muscle per session. Reps in reserve go 3 → 2 → 1 → 0 across the hard weeks, followed by a deload week at half the sets. If you report joint pain, or your reps drop while you are still sore, the app flags it and can suggest an early deload.
 
 Weight targets use a rep-in-reserve-adjusted 1RM estimate from your last session. When you beat the top of the rep range, the weight goes up by your equipment's increment. When you fall well short, it comes down. Otherwise it's the same weight for one more rep.
 
@@ -81,7 +83,7 @@ Weight targets use a rep-in-reserve-adjusted 1RM estimate from your last session
 
 ## Updating the app
 
-After changing any file, open `sw.js` and bump `VERSION` (e.g. `forge-v1` → `forge-v2`), then upload or push the changes. The phone fetches the new version in the background and uses it the next time you open the app. Your data isn't affected.
+After changing any file, open `sw.js` and bump `VERSION` (e.g. `forge-v2` → `forge-v3`), then upload or push the changes. The phone fetches the new version in the background and uses it the next time you open the app. Your data isn't affected.
 
 ## Running it on a computer
 
@@ -91,7 +93,7 @@ Any static file server works. From this folder:
 python3 -m http.server 8000
 ```
 
-Then open <http://localhost:8000>. Offline caching is switched off on `localhost` so edits show up straight away (add `?sw` to the address to test it). Open <http://localhost:8000/tests/> to run the 57 algorithm and engine checks.
+Then open <http://localhost:8000>. Offline caching is switched off on `localhost` so edits show up straight away (add `?sw` to the address to test it). Open <http://localhost:8000/tests/> to run the 75 algorithm and engine checks.
 
 ## Credits
 

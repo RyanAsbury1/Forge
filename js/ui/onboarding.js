@@ -141,7 +141,7 @@ export function Onboarding() {
       </div>`;
   }
 
-  return html`<div class="screen" style="padding-bottom:40px">
+  return html`<div class="screen bare" style="padding-bottom:40px">
     <div class="steps-dots">${Array.from({ length: steps }, (_, i) => html`<i class=${i === step ? 'on' : ''}></i>`)}</div>
     ${body}
     <div class="row mt16">

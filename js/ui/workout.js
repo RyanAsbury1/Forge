@@ -1,6 +1,6 @@
-import { html, useState, useEffect, useRef, fmt, fmtTime, num } from '../lib.js';
+import { html, useState, useEffect, useRef, fmt, fmtTime, num, haptic } from '../lib.js';
 import { update, useStore, saveNow } from '../store.js';
-import { MUSCLES, getExercise } from '../training/library.js';
+import { MUSCLES, getExercise, groupLabel } from '../training/library.js';
 import {
   nextSession, sessionKey, createSession, computeTargets, adjustRemaining, finishSession,
   trainedBefore, warmups, platesPerSide, SORENESS, PUMP, WORKLOAD, JOINT, deloadWeek,
@@ -160,6 +160,7 @@ export function Workout() {
     const st0 = ex.sets[si];
     if (!st0.done) {
       if (st0.w == null && getExercise(s, ex.exerciseId)?.equip !== 'bodyweight') { toast('Enter the weight first'); return; }
+      haptic();
     }
     mutate((x) => {
       const e = x.exercises[ei];
@@ -197,6 +198,7 @@ export function Workout() {
       snap = { session: JSON.parse(JSON.stringify(sess)), meso: JSON.parse(JSON.stringify(m)) };
     });
     saveNow();
+    haptic();
     setSummary(snap);
   };
 
@@ -226,7 +228,7 @@ export function Workout() {
         </div>`}
         <div class="row">
           <div class="grow" style="min-width:0">
-            <div class="small muted">${MUSCLES[m].label}</div>
+            <div class="tiny muted">${groupLabel(m)}</div>
             <div class="ex-name">${ex?.name}</div>
           </div>
           <button class="icon-btn" aria-label="Technique and history" onClick=${() => setInfo(e.exerciseId)}>ⓘ</button>
@@ -270,8 +272,8 @@ export function Workout() {
       </div>`;
     })}
 
-    <button class="btn primary block" onClick=${finish}>Finish workout</button>
-    <button class="btn ghost block mt8" onClick=${discard}>Discard workout</button>
+    <button class="btn primary block mt16" onClick=${finish}>Finish workout</button>
+    <button class="btn ghost block mt8" style="color:var(--bad)" onClick=${discard}>Discard workout</button>
 
     <${RestTimer} session=${session} mutate=${mutate} />
     ${info && html`<${ExerciseInfoSheet} exerciseId=${info} onClose=${() => setInfo(null)} />`}

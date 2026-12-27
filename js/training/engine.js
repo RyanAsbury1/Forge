@@ -6,7 +6,7 @@
 //   recovery, pump and workload say you can, never past maximum recoverable volume (MRV).
 // - Progress load or reps weekly at the target RIR; stretch-focused, high-SFR exercises.
 import {
-  MUSCLES, MUSCLE_ORDER, landmarks, getExercise, allExercises,
+  MUSCLES, MUSCLE_ORDER, landmarks, getExercise, allExercises, GROUP, findArea,
 } from './library.js';
 import { clamp, round, today, uid } from '../lib.js';
 import { latestTrend } from '../nutrition/algo.js';
@@ -23,6 +23,43 @@ export const DEFAULT_PRIORITIES = {
   rear_delts: 'grow', biceps: 'grow', triceps: 'grow', quads: 'grow', hamstrings: 'grow',
   glutes: 'maintain', calves: 'maintain', abs: 'maintain', forearms: 'skip',
 };
+
+// ---- Building a plan around what you want to prioritize ----
+// focus: { groupId: [areaKey, ...] }, e.g. { chest: ['chest.upper'], shoulders: ['side_delts', 'rear_delts'] }.
+// others: what every non-priority muscle does: 'grow' (balanced) or 'maintain' (all recovery to the priorities).
+// overrides / emphasisOverrides: per-muscle choices from the fine-tune list, applied last.
+export function defaultFocusAreas(gid) {
+  if (gid === 'shoulders') return ['side_delts', 'rear_delts'];
+  if (gid === 'back') return ['back.lats', 'back.upper'];
+  return GROUP[gid].areas.map((a) => a.key);
+}
+export function planFromFocus({ focus = {}, others = 'grow', overrides = {}, emphasisOverrides = {} } = {}) {
+  const priorities = {};
+  for (const m of MUSCLE_ORDER) {
+    const d = DEFAULT_PRIORITIES[m] || 'skip';
+    priorities[m] = others === 'maintain' && d === 'grow' ? 'maintain' : d;
+  }
+  const emphasis = {};
+  const picked = {};
+  for (const keys of Object.values(focus)) {
+    for (const k of keys || []) {
+      const a = findArea(k);
+      if (!a) continue;
+      priorities[a.muscle] = 'focus';
+      picked[a.muscle] = picked[a.muscle] || new Set();
+      if (a.region) picked[a.muscle].add(a.region);
+    }
+  }
+  for (const [m, regions] of Object.entries(picked)) {
+    const all = Object.keys(MUSCLES[m].regions);
+    if (regions.size && regions.size < all.length) emphasis[m] = [...regions];
+  }
+  Object.assign(priorities, overrides);
+  for (const [m, r] of Object.entries(emphasisOverrides)) {
+    if (r?.length) emphasis[m] = r; else delete emphasis[m];
+  }
+  return { priorities, emphasis };
+}
 
 const UPPER = ['chest', 'back', 'side_delts', 'rear_delts', 'front_delts', 'triceps', 'biceps', 'traps', 'forearms'];
 const LOWER = ['quads', 'hamstrings', 'glutes', 'calves', 'abs'];
@@ -50,6 +87,27 @@ export const SPLITS_FOR_DAYS = {
 // (arms or delts on a lower day, say), which keeps sessions balanced. Their usual day is preferred.
 const FLEX = new Set(['side_delts', 'rear_delts', 'triceps', 'biceps', 'traps', 'calves', 'abs', 'forearms']);
 const OFF_DAY_PENALTY = 4;
+
+// Builds every split for this many days and compares them: the recommended one has the fewest
+// sessions that run over your time, then the lightest longest day (ties go to the listed order).
+export function compareSplits(state, { daysPerWeek, sessionMinutes = 60, priorities, emphasis = {} }) {
+  const capacity = Math.round(sessionMinutes / 3);
+  const focus = Object.keys(priorities).filter((m) => priorities[m] === 'focus');
+  const rows = (SPLITS_FOR_DAYS[daysPerWeek] || []).map((key, order) => {
+    const m = buildMesocycle(state, { daysPerWeek, splitKey: key, weeks: 4, sessionMinutes, priorities, emphasis });
+    const loads = m.days.map((d) => d.slots.reduce((a, x) => a + x.sets, 0));
+    const freq = Object.fromEntries(focus.map((mu) => [mu, m.days.filter((d) => d.slots.some((x) => x.muscle === mu)).length]));
+    const minFreq = focus.length ? Math.min(...Object.values(freq)) : 2;
+    return { key, order, loads, maxLoad: Math.max(...loads), over: loads.filter((l) => l > capacity).length, freq, minFreq, capacity };
+  });
+  const score = (r) => [-Math.min(r.minFreq, 2), r.over, r.maxLoad, r.order];
+  const best = [...rows].sort((a, b) => {
+    const sa = score(a); const sb = score(b);
+    for (let i = 0; i < sa.length; i += 1) if (sa[i] !== sb[i]) return sa[i] - sb[i];
+    return 0;
+  })[0];
+  return { rows, best: best?.key };
+}
 
 const SIZE_ORDER = ['quads', 'chest', 'back', 'hamstrings', 'glutes', 'side_delts', 'front_delts',
   'rear_delts', 'triceps', 'biceps', 'traps', 'calves', 'abs', 'forearms'];

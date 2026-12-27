@@ -1,7 +1,8 @@
 import { html, useState, fmt, fmtShort, uid } from '../lib.js';
 import { update, useStore } from '../store.js';
 import {
-  MUSCLES, MUSCLE_ORDER, EQUIPMENT, TECHNIQUE_RULES, getExercise, allExercises, demoUrl, regionLabel,
+  MUSCLES, EQUIPMENT, TECHNIQUE_RULES, getExercise, allExercises, demoUrl, videoQuery,
+  GROUPS, GROUP, GROUP_OF, groupLabel, findArea, areaMatches, exerciseAreas,
 } from '../training/library.js';
 import { allSessions, e1rm } from '../training/engine.js';
 import { latestTrend } from '../nutrition/algo.js';
@@ -10,8 +11,20 @@ import { TimeChart } from './charts.js';
 
 export const sfrDots = (n) => '●'.repeat(n) + '○'.repeat(3 - n);
 
+// Tags for the areas of its muscle group an exercise trains: "Upper chest", "Side delts", ...
 export function RegionTags({ ex }) {
-  return html`${ex.regions.map((r) => html`<span class="tag accent" style="margin-right:4px">${regionLabel(ex.muscle, r)}</span>`)}`;
+  return html`${exerciseAreas(ex).map((a) => html`<span class="tag accent" style="margin-right:4px">${a.label}</span>`)}`;
+}
+
+// A muscle picker grouped like the exercise picker: Shoulders → Front / Side / Rear delts.
+export function MuscleSelect({ value, onChange }) {
+  return html`<select class="input" value=${value} onChange=${(e) => onChange(e.target.value)}>
+    ${GROUPS.map((g) => {
+      const muscles = [...new Set(g.areas.map((a) => a.muscle))];
+      if (muscles.length === 1) return html`<option value=${muscles[0]}>${g.label}</option>`;
+      return html`<optgroup label=${g.label}>${muscles.map((m) => html`<option value=${m}>${m === 'back' ? 'Back (lats & upper back)' : MUSCLES[m].label}</option>`)}</optgroup>`;
+    })}
+  </select>`;
 }
 
 export function exerciseHistory(state, exerciseId) {
@@ -37,22 +50,23 @@ export function ExerciseInfoSheet({ exerciseId, onClose }) {
   if (!ex) return null;
   const hist = exerciseHistory(s, exerciseId);
   const note = s.training.exerciseNotes[exerciseId] || '';
-  const m = MUSCLES[ex.muscle];
+  const areas = exerciseAreas(ex);
   return html`<${Sheet} open onClose=${onClose} title=${ex.name}>
     <div class="row wrap mb8" style="gap:4px">
-      <span class="tag">${m.label}</span><${RegionTags} ex=${ex} />
+      <span class="tag">${groupLabel(ex.muscle)}</span><${RegionTags} ex=${ex} />
       <span class="tag">${EQUIPMENT[ex.equip]}</span>
       <span class="tag" title="Stimulus-to-fatigue ratio">SFR ${sfrDots(ex.sfr)}</span>
     </div>
     ${ex.cue && html`<div class="notice small"><b>Key cue:</b> ${ex.cue}</div>`}
     ${ex.how?.length > 0 && html`<h3>How to do it</h3><ol class="how small">${ex.how.map((h) => html`<li>${h}</li>`)}</ol>`}
     ${ex.mistakes?.length > 0 && html`<h3 class="mt12">Common mistakes</h3><ul class="plain small">${ex.mistakes.map((h) => html`<li>${h}</li>`)}</ul>`}
-    ${ex.regions.length > 0 && html`<h3 class="mt12">Why it hits ${ex.regions.map((r) => regionLabel(ex.muscle, r).toLowerCase()).join(' & ')}</h3>
-      <p class="small muted">${ex.regions.map((r) => m.regions[r]?.[1]).join(' ')}</p>`}
+    ${areas.length > 0 && html`<h3 class="mt12">Why it hits ${areas.map((a) => a.label.toLowerCase()).join(' & ')}</h3>
+      <p class="small muted">${areas.map((a) => a.hint).join(' ')}</p>`}
     <div class="row mt12">
-      <a class="btn grow" href=${demoUrl(ex)} target="_blank" rel="noopener">▶ Watch technique videos</a>
-      <button class="btn" onClick=${() => setRules(!rules)}>${rules ? 'Hide' : 'Rules'}</button>
+      <a class="btn grow" href=${demoUrl(ex)} target="_blank" rel="noopener">▶ Watch on YouTube</a>
+      <button class="btn" onClick=${() => setRules(!rules)}>${rules ? 'Hide rules' : 'Rules'}</button>
     </div>
+    <p class="tiny muted mt8">Searches YouTube for “${videoQuery(ex)}”.</p>
     ${rules && html`<div class="card mt12" style="background:var(--surface-2)"><h3>Technique rules for every lift</h3><${TechniqueRules} /></div>`}
     <${Field} label="Your notes (seat height, grip, cues…)">
       <textarea class="input" value=${note} onInput=${(e) => update((st) => { st.training.exerciseNotes[exerciseId] = e.target.value; })} placeholder="e.g. Seat 4, pin 7"></textarea>
@@ -66,41 +80,55 @@ export function ExerciseInfoSheet({ exerciseId, onClose }) {
   </${Sheet}>`;
 }
 
-// Pick an exercise for a muscle, filtered by region. Shows SFR, equipment and technique.
+// Pick an exercise: body part, then the area of it you want (Chest → Upper / Mid / Lower,
+// Shoulders → Front / Side / Rear delts), then equipment. Sorted by stimulus-to-fatigue.
 export function ExercisePicker({ muscle: initialMuscle, currentId, onPick, onClose, title = 'Choose exercise', allowMuscleChange }) {
   const s = useStore();
-  const [muscle, setMuscle] = useState(initialMuscle || 'chest');
-  const [region, setRegion] = useState(null);
+  const startGroup = GROUP_OF[initialMuscle] || 'chest';
+  const startArea = (gid) => GROUP[gid].areas.find((a) => !a.region && a.muscle === initialMuscle)?.key || null;
+  const [gid, setGid] = useState(startGroup);
+  const [areaKey, setAreaKey] = useState(startArea(startGroup));
   const [equip, setEquip] = useState(null);
+  const [q, setQ] = useState('');
   const [info, setInfo] = useState(null);
   const [creating, setCreating] = useState(false);
-  const m = MUSCLES[muscle];
-  const list = allExercises(s).filter((e) => e.muscle === muscle && (!region || e.regions.includes(region))
-    && (!equip || e.equip === equip))
-    .sort((a, b) => b.sfr - a.sfr);
-  const regionOpts = Object.entries(m.regions).map(([k, [label]]) => [k, label]);
+  const group = GROUP[gid];
+  const area = areaKey ? findArea(areaKey) : null;
+  const all = allExercises(s);
+  const query = q.trim().toLowerCase();
+  const inGroup = all.filter((e) => GROUP_OF[e.muscle] === gid);
+  const inArea = inGroup.filter((e) => !area || areaMatches(area, e));
+  const base = query && allowMuscleChange ? all : inArea;
+  const list = base.filter((e) => (!equip || e.equip === equip) && (!query || e.name.toLowerCase().includes(query)))
+    .sort((a, b) => (b.id === currentId) - (a.id === currentId) || b.sfr - a.sfr || a.name.localeCompare(b.name));
+  const equipOpts = [...new Set(base.map((e) => e.equip))].map((k) => [k, EQUIPMENT[k]]);
   return html`<${Sheet} open onClose=${onClose} title=${title}>
-    ${allowMuscleChange && html`<${Field} label="Muscle"><select class="input" value=${muscle} onChange=${(e) => { setMuscle(e.target.value); setRegion(null); }}>
-      ${MUSCLE_ORDER.map((k) => html`<option value=${k}>${MUSCLES[k].label}</option>`)}</select></${Field}>`}
-    ${regionOpts.length > 0 && html`<div class="mb8"><div class="small muted mb8">Target area</div>
-      <${Chips} small options=${regionOpts} value=${region} onChange=${setRegion} />
-      ${region && html`<p class="tiny muted mt8">${m.regions[region][1]}</p>`}</div>`}
-    <div class="mb8"><${Chips} small options=${[...new Set(allExercises(s).filter((e) => e.muscle === muscle).map((e) => e.equip))].map((k) => [k, EQUIPMENT[k]])} value=${equip} onChange=${setEquip} /></div>
-    <div class="list">
+    <input class="input mb8" type="search" placeholder=${allowMuscleChange ? 'Search all exercises' : `Search ${group.label.toLowerCase()} exercises`}
+      value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Search exercises" enterkeyhint="search" />
+    ${allowMuscleChange && !query && html`<div class="mb8 mt8"><${Chips} scroll options=${GROUPS.map((g) => [g.id, g.label])} value=${gid}
+      onChange=${(v) => { if (v) { setGid(v); setAreaKey(null); setEquip(null); } }} /></div>`}
+    ${!(query && allowMuscleChange) && html`<div class="mb8 mt12">
+      <div class="small muted mb8">${group.label}: which area?</div>
+      <${Chips} small options=${[['all', 'All', inGroup.length], ...group.areas.map((a) => [a.key, a.label, inGroup.filter((e) => areaMatches(a, e)).length])]}
+        value=${areaKey || 'all'} onChange=${(v) => { setAreaKey(v && v !== 'all' ? v : null); setEquip(null); }} />
+      ${area && html`<p class="tiny muted mt8">${area.hint}</p>`}
+    </div>`}
+    ${equipOpts.length > 1 && html`<div class="mb8"><${Chips} small scroll options=${equipOpts} value=${equip} onChange=${setEquip} /></div>`}
+    <div class="list mt12">
       ${list.map((ex) => html`<div class="list-item" style=${ex.id === currentId ? 'background:var(--surface-2)' : ''}>
-        <button class="grow" style="background:none;border:0;padding:0;text-align:left;color:inherit;min-width:0" onClick=${() => onPick(ex)}>
-          <div>${ex.name}${ex.id === currentId ? ' (current)' : ''}</div>
-          <div class="small muted">${EQUIPMENT[ex.equip]} · ${ex.repMin}–${ex.repMax} reps · SFR ${sfrDots(ex.sfr)}</div>
-          <div class="mt8" style="line-height:1.8"><${RegionTags} ex=${ex} /></div>
+        <button class="grow" style="background:none;border:0;padding:4px 0;text-align:left;color:inherit;min-width:0;font-size:17px" onClick=${() => onPick(ex)}>
+          <div>${ex.name}${ex.id === currentId ? html` <span class="tag">Current</span>` : ''}</div>
+          <div class="tiny muted mt8">${EQUIPMENT[ex.equip]} · ${ex.repMin}–${ex.repMax} reps · SFR ${sfrDots(ex.sfr)}</div>
+          <div class="mt8" style="line-height:1.9">${(query && allowMuscleChange) && html`<span class="tag" style="margin-right:4px">${groupLabel(ex.muscle)}</span>`}<${RegionTags} ex=${ex} /></div>
         </button>
         <button class="icon-btn" aria-label=${`Technique for ${ex.name}`} onClick=${() => setInfo(ex.id)}>ⓘ</button>
       </div>`)}
       ${!list.length && html`<div class="empty small">No exercises match.</div>`}
     </div>
-    <p class="tiny muted">SFR = stimulus-to-fatigue ratio: ●●● gives the most growth for the least fatigue.</p>
+    <p class="tiny muted">${list.length} exercise${list.length === 1 ? '' : 's'}. SFR = stimulus-to-fatigue ratio: ●●● gives the most growth for the least fatigue.</p>
     <button class="btn block small" onClick=${() => setCreating(true)}>+ Create a custom exercise</button>
     ${info && html`<${ExerciseInfoSheet} exerciseId=${info} onClose=${() => setInfo(null)} />`}
-    ${creating && html`<${CustomExerciseSheet} muscle=${muscle} onClose=${(ex) => { setCreating(false); if (ex) onPick(ex); }} />`}
+    ${creating && html`<${CustomExerciseSheet} muscle=${area?.muscle || group.areas[0].muscle} onClose=${(ex) => { setCreating(false); if (ex) onPick(ex); }} />`}
   </${Sheet}>`;
 }
 
@@ -117,8 +145,7 @@ function CustomExerciseSheet({ muscle, onClose }) {
   };
   return html`<${Sheet} open onClose=${() => onClose(null)} title="Custom exercise">
     <${Field} label="Name"><input class="input" value=${f.name} onInput=${(e) => setF({ ...f, name: e.target.value })} /></${Field}>
-    <${Field} label="Muscle"><select class="input" value=${f.muscle} onChange=${(e) => setF({ ...f, muscle: e.target.value, regions: [] })}>
-      ${MUSCLE_ORDER.map((k) => html`<option value=${k}>${MUSCLES[k].label}</option>`)}</select></${Field}>
+    <${Field} label="Muscle"><${MuscleSelect} value=${f.muscle} onChange=${(v) => setF({ ...f, muscle: v, regions: [] })} /></${Field}>
     ${Object.keys(m.regions).length > 0 && html`<${Field} label="Targets">
       <${Chips} multi small options=${Object.entries(m.regions).map(([k, [l]]) => [k, l])} value=${f.regions} onChange=${(v) => setF({ ...f, regions: v })} /></${Field}>`}
     <${Field} label="Equipment"><select class="input" value=${f.equip} onChange=${(e) => setF({ ...f, equip: e.target.value })}>
