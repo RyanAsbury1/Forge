@@ -8,9 +8,10 @@ import {
   planFromFocus, defaultFocusAreas, compareSplits,
 } from '../training/engine.js';
 import {
-  Header, Seg, Chips, Field, NumInput, Stepper, Sheet, go, toast,
+  Header, Seg, Chips, Field, NumInput, Stepper, Sheet, Icon, go, toast,
 } from './components.js';
 import { ExercisePicker, ExerciseInfoSheet, RegionTags } from './exercise.js';
+import { refreshWeekIfUntouched } from '../motivation.js';
 
 // Shoulders is shown as one group with its three delt heads underneath.
 const groupHeader = (g) => g.areas.every((a) => !a.region);
@@ -25,10 +26,10 @@ export function VolumeSummary({ meso, week, only }) {
     const max = Math.max(lm.mrv + 4, v + 2);
     const pct = (x) => `${(x / max) * 100}%`;
     const zone = v >= lm.mrv ? ['At MRV', 'bad'] : v > lm.mavHi ? ['Above MAV', 'warn'] : v >= lm.mavLo ? ['In MAV', 'good'] : v >= lm.mev ? ['MEV+', ''] : v >= lm.mv ? ['Maintenance', ''] : ['Below MV', ''];
-    return html`<div class="mb8" style="margin-bottom:12px">
-      <div class="row between small"><span>${label}${meso.priorities?.[m] === 'focus' ? ' ★' : ''}</span>
-        <span class="num"><b>${v}</b> sets <span class=${`tag ${zone[1]}`}>${zone[0]}</span></span></div>
-      <div class="vol mt8" role="img" aria-label=${`${v} sets; MEV ${lm.mev}, MAV ${lm.mavLo} to ${lm.mavHi}, MRV ${lm.mrv}`}>
+    return html`<div class="vol-row">
+      <div class="row between small" style="margin-bottom:7px"><span>${label}${meso.priorities?.[m] === 'focus' && html`<span class="star" title="Priority">★</span>`}</span>
+        <span class="num row" style="gap:8px"><span><b>${v}</b> <span class="muted">sets</span></span><span class=${`tag ${zone[1]}`}>${zone[0]}</span></span></div>
+      <div class="vol" role="img" aria-label=${`${v} sets; MEV ${lm.mev}, MAV ${lm.mavLo} to ${lm.mavHi}, MRV ${lm.mrv}`}>
         <div class="mav" style=${`left:${pct(lm.mavLo)};width:${pct(lm.mavHi - lm.mavLo)}`}></div>
         <div class="fill" style=${`width:${pct(v)}`}></div>
         <div class="tick" style=${`left:${pct(lm.mev)}`} title="MEV"></div>
@@ -41,15 +42,15 @@ export function VolumeSummary({ meso, week, only }) {
       const ms = groupMuscles(g.id).filter(shown);
       if (!ms.length) return null;
       if (groupHeader(g) && !only) {
-        return html`<div class="tiny muted" style="text-transform:uppercase;letter-spacing:.04em;margin:4px 0 6px">${g.label}</div>
+        return html`<div class="vol-group">${g.label}</div>
           ${ms.map((m) => row(m, MUSCLES[m].label))}`;
       }
       return ms.map((m) => row(m, MUSCLES[m].label));
     })}
-    <div class="legend mt8"><span><i class="swatch" style="background:var(--accent)"></i>Planned sets</span>
-      <span><i class="swatch" style="background:rgba(10,172,35,.5);height:8px"></i>MAV range</span>
+    <div class="legend mt8"><span><i class="swatch" style="background:var(--series-1)"></i>Planned sets</span>
+      <span><i class="swatch" style="background:rgba(52,211,153,.4);height:8px"></i>MAV range</span>
       <span><i class="swatch" style="background:var(--text-2);width:2px;height:10px"></i>MEV</span>
-      <span><i class="swatch" style="background:#eb6263;width:2px;height:10px"></i>MRV</span></div>
+      <span><i class="swatch" style="background:var(--bad);width:2px;height:10px"></i>MRV</span></div>
   </div>`;
 }
 
@@ -128,10 +129,10 @@ export function DayEditor({ meso, mutate, mode, week = 1 }) {
               <button class="grow" style="background:none;border:0;padding:0;text-align:left;color:inherit;min-width:0"
                 onClick=${() => setPicker({ dayIdx: di, slotIdx: si, muscle: slot.muscle })}>
                 <div class="tiny muted">${groupLabel(slot.muscle)}</div>
-                <div style="font-weight:600;font-size:17px">${ex?.name || 'Unknown exercise'} <span class="muted small">⇄</span></div>
+                <div class="sl-name">${ex?.name || 'Unknown exercise'} <span class="swap-hint"><${Icon} name="swap" /></span></div>
               </button>
-              <button class="icon-btn" aria-label="Technique" onClick=${() => setInfo(slot.exerciseId)}>ⓘ</button>
-              <button class="icon-btn" aria-label="Remove exercise" onClick=${() => confirm(`Remove ${ex?.name}?`) && mutate((m) => { m.days[di].slots.splice(si, 1); })}>✕</button>
+              <button class="icon-btn" aria-label="Technique" onClick=${() => setInfo(slot.exerciseId)}><${Icon} name="info" /></button>
+              <button class="icon-btn" aria-label="Remove exercise" onClick=${() => confirm(`Remove ${ex?.name}?`) && mutate((m) => { m.days[di].slots.splice(si, 1); })}><${Icon} name="close" /></button>
             </div>
             <div class="row wrap mt8" style="gap:6px">
               ${ex && html`<${RegionTags} ex=${ex} />`}
@@ -141,8 +142,8 @@ export function DayEditor({ meso, mutate, mode, week = 1 }) {
               <div class="row" style="gap:8px"><span class="small muted">Sets</span><${Stepper} value=${n} min=${1} max=${12} onChange=${(v) => setSets(slot, v)} /></div>
               <button class="btn small nowrap" aria-label="Rep range" onClick=${() => setReps({ dayIdx: di, slotIdx: si, slot })}>${slot.repMin}–${slot.repMax}<span class="muted"> reps</span></button>
               ${!filter && html`<div class="row" style="gap:6px">
-                <button class="icon-btn" aria-label="Move up" disabled=${si === 0} onClick=${() => move(di, si, -1)}>↑</button>
-                <button class="icon-btn" aria-label="Move down" disabled=${si === d.slots.length - 1} onClick=${() => move(di, si, 1)}>↓</button>
+                <button class="icon-btn" aria-label="Move up" disabled=${si === 0} onClick=${() => move(di, si, -1)}><${Icon} name="up" /></button>
+                <button class="icon-btn" aria-label="Move down" disabled=${si === d.slots.length - 1} onClick=${() => move(di, si, 1)}><${Icon} name="down" /></button>
               </div>`}
             </div>
           </div>`;
@@ -221,7 +222,7 @@ function PriorityStep({ o, set }) {
       const on = !!o.focus[g.id];
       return html`<div class=${`prio ${on ? 'on' : ''}`}>
         <button class=${`option ${on ? 'on' : ''}`} aria-pressed=${on} onClick=${() => toggleGroup(g.id)}>
-          <span class="checkmark">${on ? '✓' : ''}</span>
+          <span class="checkmark">${on && html`<${Icon} name="check" />`}</span>
           <div class="grow"><b>${g.label}</b><div class="tiny muted">${g.areas.map((a) => a.label).join(' · ')}</div></div>
         </button>
         ${on && html`<div class="areas">
@@ -242,8 +243,9 @@ function PriorityStep({ o, set }) {
     </div>
 
     <div class="card">
-      <button class="row between" style="width:100%;background:none;border:0;padding:0;color:inherit;min-height:32px" onClick=${() => setFine(!fine)} aria-expanded=${fine}>
-        <h3>Fine-tune each muscle</h3><span class="muted">${fine ? '−' : '+'}</span></button>
+      <button class="accordion-btn" onClick=${() => setFine(!fine)} aria-expanded=${fine}>
+        <span class="row"><span class="li-icon" style="background:var(--surface-3);color:var(--accent-2)"><${Icon} name="sliders" /></span><h3>Fine-tune each muscle</h3></span>
+        <${Icon} name="chevdown" /></button>
       ${!fine && html`<p class="tiny muted mt8">Optional. Set any muscle to Focus, Grow, Maintain or Skip, and pick areas to emphasize.</p>`}
       ${fine && GROUPS.map((g) => html`<div class="mt16">
         ${groupHeader(g) || groupMuscles(g.id).length > 1 ? html`<div class="tiny muted" style="text-transform:uppercase;letter-spacing:.04em">${g.label}</div>` : null}
@@ -266,7 +268,7 @@ function PriorityStep({ o, set }) {
       </div>`)}
     </div>
     <div class="small muted center mb8">${total} direct sets a week to start</div>
-    <button class="btn primary block" onClick=${() => set({ step: 1 })}>Next: schedule</button>`;
+    <button class="btn primary block xl" onClick=${() => set({ step: 1 })}>Next: schedule</button>`;
 }
 
 function ScheduleStep({ o, set, generate }) {
@@ -289,10 +291,10 @@ function ScheduleStep({ o, set, generate }) {
         const isRec = k === cmp.best && splits.length > 1;
         return html`<button class=${`option ${splitKey === k ? 'on' : ''}`} aria-pressed=${splitKey === k}
           onClick=${() => set({ splitKey: k, splitChosen: true })}>
-          <span class="checkmark">${splitKey === k ? '✓' : ''}</span>
+          <span class="checkmark">${splitKey === k && html`<${Icon} name="check" />`}</span>
           <div class="grow"><b>${SPLITS[k].label}</b> ${isRec && html`<span class="tag accent">Recommended</span>`}
             <div class="tiny muted">${SPLITS[k].days.map((d) => d[0]).join(' · ')}</div>
-            ${focus.length > 0 && html`<div class="tiny mt8" style="color:#64b0ff">${focus.map((m) => `${MUSCLES[m].label} ${r.freq[m]}×`).join(' · ')} a week</div>`}
+            ${focus.length > 0 && html`<div class="tiny mt8" style="color:var(--accent-2)">${focus.map((m) => `${MUSCLES[m].label} ${r.freq[m]}×`).join(' · ')} a week</div>`}
             <div class="tiny mt8" style=${r.over ? 'color:var(--warn)' : 'color:var(--text-2)'}>
               ${r.over ? `Longest day ${r.maxLoad} sets, too long for ${o.sessionMinutes} min` : `Longest day ${r.maxLoad} sets, fits ${o.sessionMinutes} min`}</div></div>
         </button>`;
@@ -304,8 +306,8 @@ function ScheduleStep({ o, set, generate }) {
     <${Field} label="Mesocycle length" hint="Effort ramps from 3 reps in reserve toward 0 over the hard weeks, then one deload week.">
       <${Chips} options=${[[4, '4 + deload'], [5, '5 + deload'], [6, '6 + deload']]} value=${o.weeks} onChange=${(v) => v && set({ weeks: v })} />
     </${Field}>
-    <div class="row mt16"><button class="btn" onClick=${() => set({ step: 0 })}>Back</button>
-      <button class="btn primary grow" onClick=${() => generate(splitKey)}>Build my routine</button></div>`;
+    <div class="row mt16"><button class="btn xl" onClick=${() => set({ step: 0 })}>Back</button>
+      <button class="btn primary grow xl" onClick=${() => generate(splitKey)}><${Icon} name="sparkle" />Build my routine</button></div>`;
 }
 
 export function Builder() {
@@ -343,6 +345,7 @@ export function Builder() {
       st.training.activeMesoId = m.id;
       st.training.draft = null;
       st.training.builder = { ...defaultOpts(), ...(st.training.builder || {}), step: 0 };
+      refreshWeekIfUntouched(st);
     });
     haptic();
     toast('Mesocycle started');
@@ -359,20 +362,22 @@ export function Builder() {
       ${draft.focusSummary && html`<div class="notice small">Built around <b>${draft.focusSummary}</b>: they get the most sets, are trained at least twice a week, and go first in their sessions.</div>`}
       ${draft.warnings?.map((w) => html`<div class="notice warn small">${w}</div>`)}
       <div class="card"><div class="card-title"><h3>Week 1 volume</h3></div><${VolumeSummary} meso=${draft} week=${1} /></div>
-      <p class="small muted">Tap an exercise to swap it, ⓘ for technique. Use the muscle bar below to see one group at a time. Sets here are week 1; the app adds sets from your feedback after each session.</p>
+      <p class="small muted">Tap an exercise to swap it, or the info button for technique. Use the muscle bar below to see one group at a time. Sets here are week 1; the app adds sets from your feedback after each session.</p>
       <${DayEditor} meso=${draft} mutate=${mutateDraft} mode="draft" />
       <div class="row">
         <button class="btn" onClick=${() => set({ step: 1 })}>Back</button>
         <button class="btn grow" onClick=${() => confirm('Re-pick all exercises? Your edits will be lost.') && generate()}>Rebuild</button>
       </div>
-      <button class="btn primary block mt12" onClick=${start}>Start mesocycle</button>`;
+      <button class="btn primary block xl mt12" onClick=${start}><${Icon} name="play" filled />Start mesocycle</button>`;
   } else {
     body = html`<button class="btn primary block" onClick=${() => generate()}>Build my routine</button>`;
   }
 
   const titles = ['What do you want to grow?', 'Your schedule', 'Review your routine'];
+  const n = Math.min(step, 2);
   return html`<div class="screen">
-    <${Header} backTo="/train" title=${titles[step] || titles[2]} sub=${`Step ${Math.min(step, 2) + 1} of 3`} />
+    <${Header} backTo="/train" title=${titles[step] || titles[2]} />
+    <div class="progress-steps" style="margin-top:-6px" aria-label=${`Step ${n + 1} of 3`}>${[0, 1, 2].map((i) => html`<i class=${i <= n ? 'on' : ''}></i>`)}</div>
     ${body}
   </div>`;
 }

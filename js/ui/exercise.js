@@ -6,14 +6,14 @@ import {
 } from '../training/library.js';
 import { allSessions, e1rm } from '../training/engine.js';
 import { latestTrend } from '../nutrition/algo.js';
-import { Sheet, Chips, Field, NumInput, Seg } from './components.js';
+import { Sheet, Chips, Field, NumInput, Seg, Icon } from './components.js';
 import { TimeChart } from './charts.js';
 
 export const sfrDots = (n) => '●'.repeat(n) + '○'.repeat(3 - n);
 
 // Tags for the areas of its muscle group an exercise trains: "Upper chest", "Side delts", ...
 export function RegionTags({ ex }) {
-  return html`${exerciseAreas(ex).map((a) => html`<span class="tag accent" style="margin-right:4px">${a.label}</span>`)}`;
+  return html`${exerciseAreas(ex).map((a) => html`<span class="tag area" style="margin-right:4px">${a.label}</span>`)}`;
 }
 
 // A muscle picker grouped like the exercise picker: Shoulders → Front / Side / Rear delts.
@@ -63,7 +63,7 @@ export function ExerciseInfoSheet({ exerciseId, onClose }) {
     ${areas.length > 0 && html`<h3 class="mt12">Why it hits ${areas.map((a) => a.label.toLowerCase()).join(' & ')}</h3>
       <p class="small muted">${areas.map((a) => a.hint).join(' ')}</p>`}
     <div class="row mt12">
-      <a class="btn grow" href=${demoUrl(ex)} target="_blank" rel="noopener">▶ Watch on YouTube</a>
+      <a class="btn grow" href=${demoUrl(ex)} target="_blank" rel="noopener"><${Icon} name="play" filled />Watch on YouTube</a>
       <button class="btn" onClick=${() => setRules(!rules)}>${rules ? 'Hide rules' : 'Rules'}</button>
     </div>
     <p class="tiny muted mt8">Searches YouTube for “${videoQuery(ex)}”.</p>
@@ -72,7 +72,7 @@ export function ExerciseInfoSheet({ exerciseId, onClose }) {
       <textarea class="input" value=${note} onInput=${(e) => update((st) => { st.training.exerciseNotes[exerciseId] = e.target.value; })} placeholder="e.g. Seat 4, pin 7"></textarea>
     </${Field}>
     ${hist.length > 0 && html`<h3>History</h3>
-      ${hist.length > 1 && html`<${TimeChart} height=${140} series=${[{ key: 'e1', label: 'Estimated 1-rep max', color: '#338ced', points: hist.filter((h) => !h.isDeload).map((h) => ({ d: h.date, v: Math.round(h.best) })) }]} unit=" lb" />`}
+      ${hist.length > 1 && html`<${TimeChart} height=${140} series=${[{ key: 'e1', label: 'Estimated 1-rep max', color: '#7b9bff', area: true, points: hist.filter((h) => !h.isDeload).map((h) => ({ d: h.date, v: Math.round(h.best) })) }]} unit=" lb" />`}
       <table class="data mt8"><thead><tr><th>Date</th><th>Sets (lb × reps)</th></tr></thead><tbody>
         ${hist.slice(-8).reverse().map((h) => html`<tr><td>${fmtShort(h.date)}${h.isDeload ? ' (deload)' : ''}</td>
           <td style="text-align:right">${h.sets.map((x) => `${fmt(x.w || 0, 1)}×${x.reps}`).join(', ')}</td></tr>`)}
@@ -121,7 +121,7 @@ export function ExercisePicker({ muscle: initialMuscle, currentId, onPick, onClo
           <div class="tiny muted mt8">${EQUIPMENT[ex.equip]} · ${ex.repMin}–${ex.repMax} reps · SFR ${sfrDots(ex.sfr)}</div>
           <div class="mt8" style="line-height:1.9">${(query && allowMuscleChange) && html`<span class="tag" style="margin-right:4px">${groupLabel(ex.muscle)}</span>`}<${RegionTags} ex=${ex} /></div>
         </button>
-        <button class="icon-btn" aria-label=${`Technique for ${ex.name}`} onClick=${() => setInfo(ex.id)}>ⓘ</button>
+        <button class="icon-btn" aria-label=${`Technique for ${ex.name}`} onClick=${() => setInfo(ex.id)}><${Icon} name="info" /></button>
       </div>`)}
       ${!list.length && html`<div class="empty small">No exercises match.</div>`}
     </div>

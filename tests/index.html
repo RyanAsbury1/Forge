@@ -18,6 +18,13 @@ import {
 import {
   EXERCISES, MUSCLES, GROUPS, GROUP_OF, exerciseAreas, areaMatches, videoQuery, demoUrl,
 } from '../js/training/library.js';
+import {
+  compareSet, ghostFor, weekStart, motivation, ensurePinned, refreshWeekIfUntouched, ghost, coachNotes, currentNote, journey, workoutNote,
+} from '../js/motivation.js';
+import {
+  parseHealthText, recoveryFor, suggestedWater, setDay, addWater, fmtH, defaultHealth,
+} from '../js/health.js';
+import { lastPerformance } from '../js/training/engine.js';
 
 const out = document.getElementById('out');
 const results = [];
@@ -263,6 +270,185 @@ check('Maintain muscles never add sets', setDelta({ soreness: 'none', workload: 
   check('Recommended split has no more overloaded days than the others', cmp.rows.every((r) => best.over <= r.over), JSON.stringify(cmp.rows.map((r) => [r.key, r.loads.join('/')])));
   const five = compareSplits(s, { daysPerWeek: 5, sessionMinutes: 60, ...plan });
   check('5 days at 60 min: recommended split fits every session', five.rows.find((r) => r.key === five.best).over === 0, JSON.stringify(five.rows.map((r) => [r.key, r.loads.join('/')])));
+}
+
+// ---- 11. Motivation: quests, streaks, shields, ghost mode, coach, journey ----
+{
+  const W = (w, reps) => ({ w, reps, done: true });
+  check('Same weight, more reps → beat (+1 rep)', compareSet(W(100, 10), { w: 100, reps: 9 })?.label === '+1 rep');
+  check('More weight, same reps → beat (+5 lb)', compareSet(W(105, 10), { w: 100, reps: 10 })?.label === '+5 lb');
+  check('Same set → matched', compareSet(W(100, 10), { w: 100, reps: 10 })?.kind === 'match');
+  check('Fewer reps → no badge', compareSet(W(100, 8), { w: 100, reps: 10 }) === null);
+  check('Unfinished set → no badge', compareSet({ w: 100, reps: 12, done: false }, { w: 100, reps: 10 }) === null);
+
+  const t = today();
+  const ws0 = weekStart(t);
+  check('Weeks start on Monday', new Date(`${ws0}T12:00`).getDay() === 1 && ws0 <= t && t <= addDays(ws0, 6));
+  const MUSC = ['chest', 'back', 'side_delts', 'quads', 'biceps'];
+  // A 4-day routine that started `weeksAgo` Mondays ago, with perWeek[i] workouts in week i (Mon, Tue, …).
+  const setup = (weeksAgo, perWeek, { active = true, muscles = ['chest'] } = {}) => {
+    const s = defaultState();
+    s.onboarded = true;
+    const m = buildMesocycle(s, { daysPerWeek: 4, splitKey: 'ul4', weeks: 5, priorities: DEFAULT_PRIORITIES });
+    m.status = 'active';
+    m.startDate = addDays(ws0, -7 * weeksAgo);
+    s.createdAt = m.startDate;
+    s.training.mesocycles.push(m);
+    if (active) s.training.activeMesoId = m.id;
+    let n = 0;
+    perWeek.forEach((count, wi) => {
+      for (let k = 0; k < count; k += 1) {
+        const date = addDays(m.startDate, wi * 7 + k);
+        const key = `${wi + 1}-${k}`;
+        m.sessions[key] = { key, week: wi + 1, day: k % 4, date, startedAt: n, finishedAt: n + 1, status: 'done', isDeload: false, rir: 3,
+          exercises: muscles.map((mu, i) => ({ slotId: `s${i}`, exerciseId: `test_${mu}`, muscle: mu, sets: [W(100 + wi * 5, 10), W(100 + wi * 5, 9), W(100 + wi * 5, 8)] })),
+          soreness: {}, feedback: {}, jointPain: {}, adjustments: {} };
+        n += 2;
+      }
+    });
+    return { s, m };
+  };
+  {
+    const { s } = setup(2, [4, 4]);
+    const m = motivation(s);
+    check('Workout streak counts workouts, and rest days never break it', m.streaks.workouts.cur === 8, `streak ${m.streaks.workouts.cur}`);
+    check('This week still in progress does not break the streak', m.week.done === 0 && m.streaks.workouts.cur === 8);
+    check('Weekly target = workouts in the routine', m.week.target === 4 && m.week.covered, `${m.week.target}`);
+  }
+  {
+    const { s } = setup(3, [4, 4, 2]);
+    const m = motivation(s);
+    check('Short week with no shield resets the workout streak', m.streaks.workouts.cur === 0 && m.streaks.workouts.best === 8, `cur ${m.streaks.workouts.cur}, best ${m.streaks.workouts.best}`);
+  }
+  {
+    // Week 2 completes every core quest (4 workouts, all 5 muscle groups, beats last week) → earns a shield,
+    // which then covers the short week 3.
+    const { s } = setup(3, [4, 4, 2], { muscles: MUSC });
+    const m = motivation(s);
+    const w2 = m.weeks[1];
+    check('All core weekly quests done → week complete', w2.allCore, w2.core.map((q) => `${q.id}:${q.value}/${q.goal}`).join(' '));
+    check('A completed week earns a Streak Shield', m.shieldLog.some((x) => x.earned), JSON.stringify(m.shieldLog));
+    check('The shield is spent covering the short week, streak survives', m.streaks.workouts.cur === 10 && m.shieldLog.some((x) => x.what === 'workouts'), `streak ${m.streaks.workouts.cur}, shields ${m.shields}`);
+  }
+  {
+    const { s } = setup(1, [1]);
+    const q = motivation(s).weekly.core.map((x) => x.id);
+    check('Weekly core quests with a routine: workouts, muscle groups, beat last time', q[0] === 'sessions' && q.includes('muscles') && q.includes('beat'), q.join());
+    const s2 = defaultState();
+    s2.onboarded = true;
+    check('No routine → "build a training block" quest', motivation(s2).weekly.core[0]?.id === 'build');
+    s2.targets = { kcal: 2400, protein: 180, carbs: 250, fat: 70 };
+    const q2 = motivation({ ...s2 }).weekly.core.map((x) => x.id);
+    check('With targets: protein-days and nutrition-consistency quests', q2.includes('proteinDays') && q2.includes('consistency'), q2.join());
+  }
+  {
+    const s = defaultState();
+    s.onboarded = true;
+    s.createdAt = addDays(t, -10);
+    s.targets = { kcal: 2400, protein: 180, carbs: 250, fat: 70 };
+    ensurePinned(s);
+    const d = s.quests.daily[t];
+    check('Three daily quests get pinned for today', d.length === 3 && new Set(d.map((x) => x.id)).size === 3, d.map((x) => x.id).join());
+    check('Protein is a daily quest whenever you have targets', d.some((x) => x.id === 'protein' && x.goal === 180));
+    const before = JSON.stringify(s.quests);
+    ensurePinned(s);
+    check('Pinned quests don\u2019t change on a second open the same day', JSON.stringify(s.quests) === before);
+    s.foodLog[t] = [{ id: 'f', meal: 0, n: { kcal: 600, protein: 90, carbs: 50, fat: 20 } }];
+    const pq = motivation({ ...s }).daily.find((x) => x.id === 'protein');
+    check('Daily protein quest tracks grams eaten', pq.value === 90 && !pq.done && Math.abs(pq.pct - 0.5) < 1e-9, `${pq.value}/${pq.goal}`);
+    s.foodLog[t].push({ id: 'g', meal: 1, n: { kcal: 700, protein: 95, carbs: 50, fat: 20 } });
+    check('…and completes at the goal', motivation({ ...s }).daily.find((x) => x.id === 'protein').done);
+  }
+  {
+    // Logging streak: 6 straight days of food logs, then today.
+    const s = defaultState();
+    s.onboarded = true;
+    s.createdAt = addDays(t, -6);
+    for (let i = 6; i >= 1; i -= 1) s.foodLog[addDays(t, -i)] = [{ id: `x${i}`, meal: 0, n: { kcal: 2000, protein: 150, carbs: 200, fat: 60 } }];
+    const m = motivation(s);
+    check('Logging streak counts days you logged food (today still open)', m.streaks.logging.cur === 6 && !m.streaks.logging.today, `${m.streaks.logging.cur}`);
+    delete s.foodLog[addDays(t, -3)];
+    const m2 = motivation({ ...s });
+    check('A missed day with no shield restarts the logging streak', m2.streaks.logging.cur === 2 && m2.streaks.logging.best === 3, `cur ${m2.streaks.logging.cur}, best ${m2.streaks.logging.best}`);
+  }
+  {
+    // Ghost mode: 60 days of weigh-ins falling 0.1 lb/day while cutting.
+    const s = defaultState();
+    s.onboarded = true;
+    s.goal.type = 'lose';
+    s.createdAt = addDays(t, -60);
+    for (let i = 60; i >= 0; i -= 1) s.weights[addDays(t, -i)] = Math.round((200 - (60 - i) * 0.1) * 10) / 10;
+    const g = ghost(s, 30);
+    const wr = g.rows.find((r) => r.key === 'weight');
+    check('Ghost: lower average weight on a cut counts as a win', wr && wr.win === true && wr.diff < -2, wr ? `${wr.then} → ${wr.now}` : 'no row');
+    s.goal.type = 'gain';
+    const g2 = ghost({ ...s }, 30);
+    check('Ghost: the same drop on a bulk counts as a loss', g2.rows.find((r) => r.key === 'weight')?.win === false);
+    const empty = defaultState();
+    check('Ghost: no data → no made-up rows', ghost(empty, 30).rows.length === 0);
+  }
+  {
+    const { s, m } = setup(1, [1]);
+    const sess = createSession(s, m, 2, 0);
+    sess.exercises = [{ exerciseId: 'test_chest', muscle: 'chest', sets: [{ w: 100, reps: 12, done: true }, { w: 100, reps: null, done: false }] }];
+    const gh = ghostFor(s, sess, lastPerformance);
+    check('Race your past self: last time\u2019s volume on today\u2019s lifts', gh.total === 100 * 10 + 100 * 9 + 100 * 8 && gh.now === 1200, `${gh.now} vs ${gh.total}`);
+  }
+  {
+    // Coach: grounded in real numbers only.
+    const s0 = defaultState();
+    const n0 = currentNote(s0);
+    check('Coach with no data says nothing about progress', n0 && !/\d+%|\bPRs?\b|record|\bmore\b|\bless\b/i.test(n0.text), n0?.text);
+    const { s } = setup(2, [2, 2], { muscles: ['chest'] });
+    const id = `${s.training.mesocycles[0].id}:2-0`;
+    const note = workoutNote(s, id);
+    check('Coach workout note cites a real record', /New best|record/i.test(note || ''), note);
+    const notes = coachNotes(s);
+    check('Coach notes all carry text', notes.length > 0 && notes.every((x) => typeof x.text === 'string' && x.text.length > 10), `${notes.length} notes`);
+    const j = journey(s);
+    check('Journey starts with your first workout', j.some((e) => e.title === 'First workout'), j.map((e) => e.title).join(' | '));
+    const { s: s5 } = setup(2, [2, 2], { muscles: MUSC });
+    const j5 = journey(s5).filter((e) => e.kind === 'strength');
+    check('Journey groups one workout’s records into a single entry', j5.length === 1 && /5 new bests/.test(j5[0].title), j5.map((e) => e.title).join(' | '));
+  }
+  {
+    // Starting a block mid-week refreshes untouched weekly quests.
+    const s = defaultState();
+    s.onboarded = true;
+    ensurePinned(s);
+    check('Before a routine, the week asks you to build one', s.quests.weekly[ws0].core[0].id === 'build');
+    const m = buildMesocycle(s, { daysPerWeek: 4, splitKey: 'ul4', weeks: 5, priorities: DEFAULT_PRIORITIES });
+    m.status = 'active'; m.startDate = t;
+    s.training.mesocycles.push(m); s.training.activeMesoId = m.id;
+    refreshWeekIfUntouched(s);
+    check('Starting a block mid-week swaps in workout quests', s.quests.weekly[ws0].core[0].id === 'sessions', s.quests.weekly[ws0].core.map((q) => q.id).join());
+  }
+}
+
+// ---- 12. Health: Apple Health text, recovery, water ----
+{
+  const p = parseHealthText('forge steps=8123 sleep=7.4 rhr=56 hrv=48');
+  check('Shortcut text: all four values parsed (including the first after "forge")', p.steps === 8123 && p.sleep === 7.4 && p.rhr === 56 && p.hrv === 48, JSON.stringify(p));
+  const p2 = parseHealthText('Step Count: 9512\nSleep: 445 min\nResting Heart Rate: 58 bpm\nBody Fat Percentage: 0.183\nVO2 Max: 44,1');
+  check('Labels with units, minutes and fractions', p2.steps === 9512 && p2.sleep === 7.4 && p2.rhr === 58 && p2.bodyFat === 18.3 && p2.vo2 === 44.1, JSON.stringify(p2));
+  check('Unknown labels are ignored', Object.keys(parseHealthText('mood=5 forge')).length === 0);
+  check('Suggested water: about 0.55 oz per lb, rounded to 5', suggestedWater(180) === 100 && suggestedWater(null) === 90 && suggestedWater(60) === 48);
+  check('Sleep formats as hours and minutes', fmtH(7.5) === '7h 30m' && fmtH(8) === '8 h' && fmtH(null) === '–');
+
+  const s = defaultState();
+  s.health = defaultHealth();
+  const t = today();
+  for (let i = 1; i <= 10; i += 1) setDay(s, addDays(t, -i), { hrv: 60, rhr: 55, sleep: 7.5 });
+  setDay(s, t, { hrv: 60, rhr: 55, sleep: 7.5, energy: 4 });
+  check('Recovery good on a normal day', recoveryFor(s).status === 'good');
+  setDay(s, t, { hrv: 45, rhr: 55, sleep: 7.5, energy: 4 });
+  const r1 = recoveryFor(s);
+  check('HRV 25% under your normal → fair, says so', r1.status === 'fair' && r1.flags[0].key === 'hrv', r1.flags.map((f) => f.text).join(' '));
+  setDay(s, t, { hrv: 45, rhr: 62, sleep: 5, energy: 2 });
+  check('Several signals off → low recovery', recoveryFor(s).status === 'low', recoveryFor(s).flags.map((f) => f.key).join());
+  check('No check-in → no recovery verdict', recoveryFor(defaultState()) === null);
+  addWater(s, 16); addWater(s, 8);
+  check('Water adds up through the day', s.health.days[t].water === 24);
 }
 
 const failed = results.filter((r) => !r.pass).length;

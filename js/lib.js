@@ -65,6 +65,21 @@ export const fmtTime = (sec) => {
 
 export const cls = (...xs) => xs.filter(Boolean).join(' ');
 
+// ---- Platform ----
+const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent || '';
+export const isAndroid = /Android/i.test(ua);
+export const isIOS = /iPad|iPhone|iPod/.test(ua) || (typeof navigator !== 'undefined' && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+
+// Compact numbers for stats: 1,240 · 12.4k · 1.2M
+export const fmtCompact = (n) => {
+  if (n == null || Number.isNaN(n)) return '–';
+  const a = Math.abs(n);
+  if (a >= 1e6) return `${(n / 1e6).toFixed(a >= 1e7 ? 0 : 1)}M`;
+  if (a >= 1e4) return `${(n / 1e3).toFixed(a >= 1e5 ? 0 : 1)}k`;
+  return Math.round(n).toLocaleString();
+};
+
 // Least-squares slope of y over x. Returns null with fewer than 2 points.
 export function linreg(points) {
   const n = points.length;

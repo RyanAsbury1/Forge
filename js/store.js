@@ -1,5 +1,6 @@
 // App state: one JSON document in IndexedDB, plus a separate store for photo blobs.
 import { useEffect, useState, today } from './lib.js';
+import { defaultHealth, defaultTracking } from './health.js';
 
 const DB_NAME = 'forge';
 const DB_VERSION = 1;
@@ -12,7 +13,7 @@ export function defaultState() {
     onboarded: false,
     createdAt: today(),
     profile: {
-      sex: 'male', birthYear: 1995, heightIn: 70, activity: 'moderate', units: 'lb',
+      sex: 'male', birthYear: 1995, heightIn: 70, activity: 'moderate', units: 'lb', name: '', avatar: null,
     },
     goal: {
       type: 'maintain', ratePct: 0.5, dietStyle: 'balanced', proteinPerLb: 1.0,
@@ -45,6 +46,11 @@ export function defaultState() {
       customExercises: {},
     },
     settings: { usdaKey: '', lastBackup: null, mealNames: ['Breakfast', 'Lunch', 'Dinner', 'Snacks'] },
+    // Which quests each day/week/month got (streaks and progress are computed from your logs).
+    quests: { daily: {}, weekly: {}, monthly: {} },
+    health: defaultHealth(), // water, sleep, steps, heart rate, HRV, energy, body fat, VO2 max, cardio
+    tracking: defaultTracking(), // targets and which health metrics you track
+    ui: {}, // dismissed banners and similar
   };
 }
 
@@ -84,7 +90,9 @@ let saveTimer = null;
 function merge(base, saved) {
   // Shallow-deep merge so new default fields appear after app updates.
   const out = { ...base, ...saved };
-  for (const k of ['profile', 'goal', 'settings']) out[k] = { ...base[k], ...(saved[k] || {}) };
+  for (const k of ['profile', 'goal', 'settings', 'quests', 'health', 'tracking', 'ui']) out[k] = { ...base[k], ...(saved[k] || {}) };
+  out.tracking.metrics = { ...base.tracking.metrics, ...(saved.tracking?.metrics || {}) };
+  delete out.game; // the old XP / rank system
   out.training = { ...base.training, ...(saved.training || {}) };
   out.training.settings = {
     ...base.training.settings, ...(saved.training?.settings || {}),
@@ -155,12 +163,12 @@ const blobToDataUrl = (blob) => new Promise((res) => {
 
 export async function exportBackup(includePhotos) {
   const data = { app: 'forge', exportedAt: new Date().toISOString(), state };
-  if (includePhotos) {
-    data.photoBlobs = {};
-    for (const p of state.photos) {
-      const b = await getPhoto(p.id);
-      if (b) data.photoBlobs[p.id] = await blobToDataUrl(b);
-    }
+  data.photoBlobs = {};
+  // The profile picture is small, so it always comes along; progress photos only when asked.
+  const ids = [...(includePhotos ? state.photos.map((p) => p.id) : []), state.profile?.avatar].filter(Boolean);
+  for (const id of ids) {
+    const b = await getPhoto(id);
+    if (b) data.photoBlobs[id] = await blobToDataUrl(b);
   }
   return new Blob([JSON.stringify(data)], { type: 'application/json' });
 }

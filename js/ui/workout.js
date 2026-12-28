@@ -1,13 +1,23 @@
-import { html, useState, useEffect, useRef, fmt, fmtTime, num, haptic } from '../lib.js';
-import { update, useStore, saveNow } from '../store.js';
+import {
+  html, useState, useEffect, useRef, fmt, fmtTime, fmtCompact, num, haptic, cls,
+} from '../lib.js';
+import { update, useStore, saveNow, getState } from '../store.js';
 import { MUSCLES, getExercise, groupLabel } from '../training/library.js';
 import {
   nextSession, sessionKey, createSession, computeTargets, adjustRemaining, finishSession,
-  trainedBefore, warmups, platesPerSide, SORENESS, PUMP, WORKLOAD, JOINT, deloadWeek,
+  trainedBefore, warmups, platesPerSide, SORENESS, PUMP, WORKLOAD, JOINT, deloadWeek, lastPerformance,
 } from '../training/engine.js';
-import { Header, Chips, Sheet, go, toast } from './components.js';
-import { ExerciseInfoSheet, ExercisePicker, RegionTags, exerciseHistory } from './exercise.js';
+import {
+  ghostFor, compareSet, motivation, workoutNote,
+} from '../motivation.js';
+import { recoveryFor } from '../health.js';
+import {
+  Header, Chips, Icon, Glyph, Rings, go, toast,
+} from './components.js';
+import { CoachArt, BodyMap } from './art.js';
+import { ExerciseInfoSheet, ExercisePicker, RegionTags } from './exercise.js';
 import { activeMeso } from './train.js';
+import { questGlyph } from './today.js';
 
 // ---- Sound for the rest timer (must be unlocked by a tap on iOS) ----
 let audioCtx = null;
@@ -50,14 +60,56 @@ function RestTimer({ session, mutate }) {
     if (s.training.settings.sound) beep();
   }
   if (left < -60) return null;
-  return html`<div class=${`timer-bar ${left <= 0 ? 'done' : ''}`} role="timer" aria-live="polite">
-    <div class="time num">${left > 0 ? fmtTime(left) : 'Go!'}</div>
-    <div class="grow small">${left > 0 ? 'Rest' : 'Rest is up: next set'}</div>
-    <button class="btn small" onClick=${() => mutate((x) => { x.restEnd = (x.restEnd || Date.now()) - 15000; })}>−15</button>
-    <button class="btn small" onClick=${() => mutate((x) => { x.restEnd = Math.max(Date.now(), x.restEnd || 0) + 15000; })}>+15</button>
-    <button class="btn small" onClick=${() => mutate((x) => { x.restEnd = null; })}>✕</button>
+  const total = session.restTotal || 120;
+  const done = left <= 0;
+  return html`<div class=${cls('timer-pill', done && 'done')} role="timer" aria-live="polite">
+    <${Rings} size=${52} stroke=${4} rings=${[{ pct: done ? 1 : left / total, color: done ? '#032b1c' : 'grad', track: done ? 'rgba(0,0,0,.15)' : undefined }]}>
+      <${Icon} name=${done ? 'bolt' : 'clock'} /><//>
+    <div class="grow" style="min-width:0">
+      <div class="time">${done ? 'Go' : fmtTime(left)}</div>
+      <div class="lbl">${done ? 'Next set' : 'Resting'}</div>
+    </div>
+    <button class="btn small" onClick=${() => mutate((x) => { x.restEnd = (x.restEnd || Date.now()) - 15000; })} aria-label="15 seconds less">−15</button>
+    <button class="btn small" onClick=${() => mutate((x) => { x.restEnd = Math.max(Date.now(), x.restEnd || 0) + 15000; x.restTotal = (x.restTotal || 120) + 15; })} aria-label="15 seconds more">+15</button>
+    <button class="icon-btn" aria-label="Stop rest timer" onClick=${() => mutate((x) => { x.restEnd = null; })}><${Icon} name="close" /></button>
   </div>`;
 }
+
+// Active time: wall time since start, minus time spent paused.
+export const activeMs = (sess, now = Date.now()) => Math.max(0, now - sess.startedAt - (sess.pausedTotal || 0) - (sess.pausedAt ? now - sess.pausedAt : 0));
+function Clock({ session }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const sec = Math.floor(activeMs(session, now) / 1000);
+  const p2 = (n) => String(n).padStart(2, '0');
+  return html`<div class=${cls('clock num', session.pausedAt && 'paused')} role="timer" aria-label="Workout time">
+    ${p2(Math.floor(sec / 3600))}:${p2(Math.floor((sec % 3600) / 60))}:${p2(sec % 60)}</div>`;
+}
+
+// You vs. your last time on these lifts, by total volume.
+function RaceCard({ ghost, beats, matched }) {
+  const ahead = ghost.now >= ghost.total && ghost.now > 0;
+  const span = Math.max(ghost.total * 1.15, ghost.now, 1);
+  const gap = ghost.total - ghost.now;
+  return html`<div class=${cls('card race', ahead && 'ahead')}>
+    <div class="row between"><div class="overline">Race your last time</div>
+      <span class=${cls('tag', ahead ? 'good' : '')}>${ahead ? 'Ahead' : `${Math.round((ghost.now / Math.max(1, ghost.total)) * 100)}%`}</span></div>
+    <div class="row between mt8" style="align-items:baseline">
+      <div class="mid-num">${fmtCompact(ghost.now)}<span class="unit">lb</span></div>
+      <div class="small muted num">${ahead ? `+${fmtCompact(ghost.now - ghost.total)} lb past last time` : `${fmtCompact(gap)} lb to catch it`}</div>
+    </div>
+    <div class="race-track" role="img" aria-label=${`You: ${fmt(ghost.now)} lb. Last time: ${fmt(ghost.total)} lb.`}>
+      <div class="you" style=${`width:${(ghost.now / span) * 100}%`}></div>
+      <div class="ghost-mark" style=${`left:${(ghost.total / span) * 100}%`}></div>
+    </div>
+    <div class="tiny muted">${beats || matched ? `${beats} set${beats === 1 ? '' : 's'} beaten · ${matched} matched so far` : 'Beat a set from last time and it lights up gold.'}</div>
+  </div>`;
+}
+
+const fmtW = (n) => String(Math.round((n || 0) * 10) / 10);
 
 const reasonText = (r) => {
   if (!r) return '';
@@ -73,38 +125,83 @@ const reasonText = (r) => {
   return bits.join(', ');
 };
 
-function Summary({ session, meso, onClose }) {
+// Full-screen wrap-up: the coach's read on it, you vs. last time, quests it moved, your streak,
+// and what changes next week.
+function Summary({ session, meso, before, after, ghost, onClose }) {
   const s = useStore();
-  const prs = session.exercises.map((e) => {
-    const hist = exerciseHistory(s, e.exerciseId).filter((h) => !h.isDeload);
-    if (hist.length < 2) return null;
-    const cur = hist[hist.length - 1].best;
-    const prev = Math.max(...hist.slice(0, -1).map((h) => h.best));
-    return cur > prev + 0.5 ? { name: getExercise(s, e.exerciseId)?.name, cur, prev } : null;
-  }).filter(Boolean);
-  const mins = Math.round((session.finishedAt - session.startedAt) / 60000);
+  const id = `${meso.id}:${session.key}`;
+  const an = after.sessionById[id];
+  const mins = Math.round(activeMs(session, session.finishedAt) / 60000);
   const sets = session.exercises.reduce((a, e) => a + e.sets.filter((x) => x.done).length, 0);
   const nextIsDeload = session.week + 1 >= deloadWeek(meso);
-  return html`<${Sheet} open onClose=${onClose} title="Workout done">
-    <div class="grid2 mb8"><div><div class="small muted">Working sets</div><div class="mid-num">${sets}</div></div>
-      <div><div class="small muted">Duration</div><div class="mid-num">${mins} min</div></div></div>
-    ${prs.length > 0 && html`<div class="notice small"><b>New bests (estimated 1-rep max)</b>
-      <ul class="plain">${prs.map((p) => html`<li>${p.name}: ${fmt(p.cur)} lb (was ${fmt(p.prev)})</li>`)}</ul></div>`}
-    ${!session.isDeload && html`<h3 class="mb8">Next week's ${meso.days[session.day].name}</h3>
+  const prs = (an?.exs || []).filter((x) => x.result === 'pr');
+  const beaten = (an?.exs || []).filter((x) => x.result === 'beat');
+  const note = workoutNote(getState(), id);
+  const vol = an?.volume || 0;
+  const all = (m) => [...m.daily, ...m.weekly.core, ...m.weekly.bonus, ...m.monthly];
+  const prev = Object.fromEntries(all(before).map((q) => [`${q.kind}:${q.id}`, q]));
+  const moved = all(after).filter((q) => { const b = prev[`${q.kind}:${q.id}`]; return b && (q.value > b.value || (q.done && !b.done)); });
+  const ws = after.streaks.workouts;
+  return html`<div>
+    <div class="summary-hero">
+      <div class="done-ic pop-in"><${Icon} name="check" /></div>
+      <h1>Workout Complete</h1>
+      <div class="muted mt8">${meso.days[session.day].name} · ${mins} min · ${sets} sets</div>
+    </div>
+
+    ${note && html`<div class="card coach-card mt16">
+      <span class="avatar"><${CoachArt} size=${70} /></span>
+      <div class="grow"><div class="ttl">Coach Note</div><div class="txt">${note}</div></div>
+    </div>`}
+
+    ${!session.isDeload && ghost?.any && html`<div class="card">
+      <div class="card-title"><h3>You vs. last time</h3><span class=${cls('tag', vol >= ghost.total ? 'good' : '')}>${vol >= ghost.total ? 'You won' : `${Math.round((vol / Math.max(1, ghost.total)) * 100)}% of last time`}</span></div>
+      <div class="grid3">
+        <div><div class="mid-num">${beaten.length + prs.length}</div><div class="tiny muted">lifts beaten</div></div>
+        <div><div class="mid-num">${prs.length}</div><div class="tiny muted">records</div></div>
+        <div><div class="mid-num">${vol >= ghost.total ? '+' : '−'}${fmtCompact(Math.abs(vol - ghost.total))}</div><div class="tiny muted">lb volume</div></div>
+      </div>
+      ${prs.length > 0 && html`<div class="mt12">${prs.map((x) => html`<div class="row" style="padding:6px 0">
+        <span class="fi" style="width:24px;height:24px"><${Glyph} name="trophy" color="var(--gold)" /></span>
+        <span class="grow">${getExercise(s, x.exerciseId)?.name}</span><span class="num small">${fmt(x.top.w)} × ${x.top.reps}</span></div>`)}</div>`}
+    </div>`}
+
+    ${moved.length > 0 && html`<div class="card q-card">
+      <div class="card-title" style="margin:12px 0 4px"><h3>Quests</h3></div>
+      ${moved.map((q) => html`<div class="q-item">
+        <span class="fi" style="width:26px;height:26px"><${Glyph} name=${questGlyph(q.icon)} color=${q.done ? 'var(--good)' : '#8f78ff'} /></span>
+        <div class="grow"><div class="qt" style="font-size:15.5px">${q.title}</div>
+          <div class="qp">${q.done ? 'Complete' : `${fmt(Math.min(q.value, q.goal))} / ${fmt(q.goal)}`}</div></div>
+        ${q.done && html`<span class="qbox on"><${Icon} name="check" /></span>`}
+      </div>`)}
+    </div>`}
+
+    <div class="card row">
+      <span class="fi" style="width:34px;height:34px"><${Glyph} name="dumbbell" color="#9a7bff" /></span>
+      <div class="grow"><b>${fmt(ws.cur)}-workout streak</b><div class="tiny muted mt4">${after.week.covered
+        ? `${after.week.done} of ${after.week.target} this week${after.week.done >= after.week.target ? ': week complete' : ''}. Rest days never break it.`
+        : 'Rest days never break it.'}</div></div>
+      <div class="shield-row" aria-label=${`${after.shields} streak shields`}>${[0, 1, 2].map((i) => html`<span class=${cls('fi', i >= after.shields && 'none')} style="width:20px;height:20px"><${Glyph} name="shield" color="#4aa3ff" /></span>`)}</div>
+    </div>
+
+    ${!session.isDeload && html`<div class="section-label">Next week's ${meso.days[session.day].name}</div>
       ${nextIsDeload ? html`<p class="small muted">Next week is your deload: half the sets, lighter weights.</p>`
         : html`<div class="list">${Object.entries(session.adjustments || {}).map(([m, d]) => html`<div class="list-item">
-          <div class="grow"><b>${MUSCLES[m].label}</b><div class="small muted">${reasonText(session.reasons?.[m]) || 'No feedback given'}</div></div>
+          <div class="grow"><b>${MUSCLES[m].label}</b><div class="tiny muted mt4">${reasonText(session.reasons?.[m]) || 'No feedback given'}</div></div>
           <span class=${`tag ${d > 0 ? 'good' : d < 0 ? 'warn' : ''}`}>${d > 0 ? `+${d} set${d > 1 ? 's' : ''}` : d < 0 ? `${d} set` : 'Same sets'}</span>
         </div>`)}</div>`}`}
     ${meso.deloadSuggested && html`<div class="notice warn small">Several signs of accumulated fatigue. Check the Train tab: a deload may be due.</div>`}
-    <button class="btn primary block" onClick=${onClose}>Done</button>
-  </${Sheet}>`;
+    <button class="btn primary block xl mt16" onClick=${onClose}>Done</button>
+  </div>`;
 }
 
-function SetRow({ ex, set, i, onChange, onToggle, isBodyweight }) {
-  return html`<div class=${`set-grid set-row ${set.done ? 'done' : ''}`}>
-    <div class="setno">${i + 1}</div>
-    <div class="target num">${set.tReps != null ? html`${set.tW != null ? `${fmt(set.tW, 1)} × ` : ''}${set.tReps}` : '–'}</div>
+function SetRow({ set, i, last, onChange, onToggle, isBodyweight }) {
+  const cmp = set.done && last ? compareSet(set, last) : null;
+  return html`<div class=${cls('set-grid set-row', set.done && 'done', cmp?.kind === 'beat' && 'beat')}>
+    <div class="setno">${cmp?.kind === 'beat' ? html`<${Icon} name="star" filled />` : i + 1}</div>
+    <div class="target num">${set.tReps != null ? html`${set.tW != null ? `${fmtW(set.tW)} × ` : ''}${set.tReps}` : '–'}
+      ${cmp ? html`<small class=${cmp.kind}>${cmp.label}</small>`
+        : last ? html`<small>last ${fmtW(last.w)}×${last.reps}</small>` : null}</div>
     <input class="input sm num" inputmode="decimal" value=${set.w ?? ''} placeholder=${isBodyweight ? '+0' : 'lb'}
       aria-label=${`Set ${i + 1} weight`} onFocus=${(e) => e.target.select()}
       onChange=${(e) => onChange({ w: num(e.target.value) })} />
@@ -115,8 +212,24 @@ function SetRow({ ex, set, i, onChange, onToggle, isBodyweight }) {
       onChange=${(e) => onChange({ rir: e.target.value === '' ? null : Number(e.target.value) })}>
       <option value="">–</option>${[0, 1, 2, 3, 4, 5].map((r) => html`<option value=${r}>${r}</option>`)}
     </select>
-    <button class=${`check ${set.done ? 'on' : ''}`} aria-pressed=${set.done} aria-label=${`Mark set ${i + 1} done`} onClick=${onToggle}>✓</button>
+    <button class=${`check ${set.done ? 'on' : ''}`} aria-pressed=${set.done} aria-label=${`Mark set ${i + 1} done`} onClick=${onToggle}><${Icon} name="check" /></button>
   </div>`;
+}
+
+// Keep the screen on while you train (Android Chrome, and iPhone on recent iOS).
+function useWakeLock(active) {
+  useEffect(() => {
+    if (!active || !('wakeLock' in navigator)) return undefined;
+    let lock = null;
+    let dead = false;
+    const get = async () => {
+      if (dead || document.visibilityState !== 'visible') return;
+      try { lock = await navigator.wakeLock.request('screen'); } catch { /* not allowed */ }
+    };
+    get();
+    document.addEventListener('visibilitychange', get);
+    return () => { dead = true; document.removeEventListener('visibilitychange', get); lock?.release().catch(() => {}); };
+  }, [active]);
 }
 
 export function Workout() {
@@ -129,6 +242,7 @@ export function Workout() {
   const [swap, setSwap] = useState(null);
   const [warm, setWarm] = useState({});
   const [summary, setSummary] = useState(null);
+  useWakeLock(!!session && !summary);
 
   useEffect(() => {
     if (key && !session && !summary) {
@@ -137,13 +251,13 @@ export function Workout() {
   }, [key, !!session, !!summary]);
 
   if (summary) {
-    return html`<div class="screen"><${Header} title="Nice work" />
-      <${Summary} session=${summary.session} meso=${summary.meso} onClose=${() => { setSummary(null); go('/train'); }} /></div>`;
+    return html`<div class="screen bare">
+      <${Summary} ...${summary} onClose=${() => { setSummary(null); go('/today'); }} /></div>`;
   }
   if (!meso || !ns) {
     return html`<div class="screen"><${Header} backTo="/train" title="Workout" />
-      <p class="muted">No workout scheduled. ${!meso ? 'Build a mesocycle first.' : 'This mesocycle is complete.'}</p>
-      <button class="btn primary" onClick=${() => go(meso ? '/train' : '/train/build')}>Go</button></div>`;
+      <div class="card"><h2>No workout scheduled</h2><p class="small muted mt8">${!meso ? 'Build a mesocycle first.' : 'This mesocycle is complete.'}</p>
+      <button class="btn primary block mt12" onClick=${() => go(meso ? '/train' : '/train/build')}>${meso ? 'Go to Train' : 'Build a Routine'}</button></div></div>`;
   }
   if (!session) return html`<div class="screen"><p class="muted">Loading…</p></div>`;
 
@@ -175,6 +289,7 @@ export function Workout() {
       const rest = exDef?.compound ? s.training.settings.restCompound : s.training.settings.restIsolation;
       const anyLeft = x.exercises.some((ee) => ee.sets.some((ss) => !ss.done));
       x.restEnd = anyLeft ? Date.now() + rest * 1000 : null;
+      x.restTotal = rest;
     });
   };
   const changeSet = (ei, si, patch) => mutate((x) => { Object.assign(x.exercises[ei].sets[si], patch); });
@@ -188,18 +303,21 @@ export function Workout() {
     if (undone && !confirm('Some sets are not checked off. Finish anyway? Unchecked sets are ignored.')) return;
     if (missing.length && !confirm(`No feedback for ${missing.map((m) => MUSCLES[m].label).join(', ')}. Their sets will stay the same next week. Finish anyway?`)) return;
     let snap = null;
+    const before = motivation(getState());
+    const raceGhost = ghost;
     update((st) => {
       const m = activeMeso(st);
       const sess = m.sessions[key];
       sess.exercises.forEach((e) => { e.sets = e.sets.filter((x) => x.done); });
       sess.restEnd = null;
+      if (sess.pausedAt) { sess.pausedTotal = (sess.pausedTotal || 0) + (Date.now() - sess.pausedAt); sess.pausedAt = null; }
       finishSession(st, m, sess);
       if (!m.startDate) m.startDate = sess.date;
       snap = { session: JSON.parse(JSON.stringify(sess)), meso: JSON.parse(JSON.stringify(m)) };
     });
     saveNow();
     haptic();
-    setSummary(snap);
+    setSummary({ ...snap, before, after: motivation(getState()), ghost: raceGhost });
   };
 
   const discard = () => {
@@ -208,9 +326,43 @@ export function Workout() {
     go('/train');
   };
 
+  const ghost = session.isDeload ? null : ghostFor(s, session, lastPerformance);
+  let beats = 0;
+  let matched = 0;
+  for (const e of session.exercises) {
+    const lp = ghost?.per[e.exerciseId];
+    if (!lp) continue;
+    e.sets.forEach((x, si) => {
+      const c = compareSet(x, lp.sets[si]);
+      if (c?.kind === 'beat') beats += 1;
+      if (c?.kind === 'match') matched += 1;
+    });
+  }
+  const allSets = session.exercises.reduce((a, e) => a + e.sets.length, 0);
+  const doneSets = session.exercises.reduce((a, e) => a + e.sets.filter((x) => x.done).length, 0);
+
+  const pause = () => {
+    haptic();
+    mutate((x) => {
+      if (x.pausedAt) { x.pausedTotal = (x.pausedTotal || 0) + (Date.now() - x.pausedAt); x.pausedAt = null; } else { x.pausedAt = Date.now(); x.restEnd = null; }
+    });
+  };
+  const rec = recoveryFor(s);
   return html`<div class="screen with-timer">
-    <${Header} backTo="/train" title=${day.name}
-      sub=${session.isDeload ? 'Deload: easy sets, recover' : `Week ${ns.week} · stop each set at ${session.rir} rep${session.rir === 1 ? '' : 's'} in reserve`} />
+    <div class="wk-head">
+      <div class="bar-row">
+        <button class="nav-back" onClick=${() => go('/train')} aria-label="Back to Train"><${Icon} name="left" /></button>
+        <${Clock} session=${session} />
+        <button class="pause" onClick=${pause} aria-label=${session.pausedAt ? 'Resume workout timer' : 'Pause workout timer'}><${Icon} name=${session.pausedAt ? 'play' : 'pause'} filled=${!!session.pausedAt} /></button>
+      </div>
+      <div class="blue-bar" role="progressbar" aria-valuenow=${doneSets} aria-valuemax=${allSets}><i style=${`width:${allSets ? (doneSets / allSets) * 100 : 0}%`}></i></div>
+      <div class="sub">${doneSets} / ${allSets} Sets • ${session.isDeload ? 'Deload' : `${session.rir} RIR`}<span class="dim"> · ${day.name}</span></div>
+    </div>
+    ${session.pausedAt && html`<div class="notice small">Paused. The clock is stopped; tap ▶ to keep going.</div>`}
+    ${rec && rec.status !== 'good' && !session.isDeload && html`<div class="notice-amber"><span class="ic"><${Glyph} name="warning" /></span>
+      <div><b>Recovery Notice</b><div class="txt">${rec.status === 'low' ? 'Consider resting longer between sets, or stop a rep or two shy of your targets today.' : 'Consider resting longer between sets.'} ${rec.flags.map((f) => f.text).join(' ')}</div></div></div>`}
+    ${!session.isDeload && html`<p class="page-intro">Stop each set with about ${session.rir} rep${session.rir === 1 ? '' : 's'} left in the tank.</p>`}
+    ${ghost?.any && html`<${RaceCard} ghost=${ghost} beats=${beats} matched=${matched} />`}
     ${session.isDeload && html`<div class="notice small">Deload week: half the sets at lighter weights, nowhere near failure. No feedback needed. This is where fatigue drops and growth shows up.</div>`}
 
     ${session.exercises.map((e, ei) => {
@@ -221,26 +373,30 @@ export function Workout() {
       const W = e.sets.find((x) => !x.done)?.w ?? e.sets[0]?.w;
       const plates = ex?.equip === 'barbell' && W ? platesPerSide(s, W) : null;
       const exsOfM = session.exercises.filter((x) => x.muscle === m);
-      return html`<div class="card ex-card">
+      const lp = ghost?.per[e.exerciseId];
+      const complete = e.sets.length > 0 && e.sets.every((x) => x.done);
+      return html`<div class=${cls('card ex-card', complete && 'complete')}>
         ${askSoreness && html`<div class="feedback" style="margin:0 0 12px">
           <div class="q">How did your ${MUSCLES[m].label.toLowerCase()} recover since you last trained ${['chest', 'back', 'abs'].includes(m) ? 'it' : 'them'}?</div>
           <${Chips} small options=${SORENESS} value=${session.soreness[m]} onChange=${(v) => mutate((x) => { x.soreness[m] = v; })} />
         </div>`}
-        <div class="row">
+        <div class="ex-head">
+          <${BodyMap} muscles=${[m]} height=${54} />
           <div class="grow" style="min-width:0">
-            <div class="tiny muted">${groupLabel(m)}</div>
+            <div class="ex-idx">${ei + 1} of ${session.exercises.length} · ${groupLabel(m)}</div>
             <div class="ex-name">${ex?.name}</div>
           </div>
-          <button class="icon-btn" aria-label="Technique and history" onClick=${() => setInfo(e.exerciseId)}>ⓘ</button>
-          <button class="icon-btn" aria-label="Swap exercise" onClick=${() => setSwap(ei)}>⇄</button>
+          <button class="icon-btn" aria-label="Technique and history" onClick=${() => setInfo(e.exerciseId)}><${Icon} name="info" /></button>
+          <button class="icon-btn" aria-label="Swap exercise" onClick=${() => setSwap(ei)}><${Icon} name="swap" /></button>
         </div>
-        <div class="row wrap mt8" style="gap:4px">${ex && html`<${RegionTags} ex=${ex} />`}</div>
-        ${ex?.cue && html`<div class="small muted mt8">Cue: ${ex.cue}</div>`}
-        ${s.training.exerciseNotes[e.exerciseId] && html`<div class="small mt8">📝 ${s.training.exerciseNotes[e.exerciseId]}</div>`}
-        ${e.note && html`<div class="small mt8" style="color:#84b9f3">${e.note}</div>`}
+        <div class="ex-meta">${ex && html`<${RegionTags} ex=${ex} />`}</div>
+        ${lp && html`<div class="last-time"><${Icon} name="ghost" /><span>Last time: ${lp.sets.map((x) => `${fmtW(x.w)}×${x.reps}`).join(', ')}</span></div>`}
+        ${ex?.cue && html`<div class="cue"><b>Cue</b> · ${ex.cue}</div>`}
+        ${s.training.exerciseNotes[e.exerciseId] && html`<div class="ex-note"><${Icon} name="note" /><span>${s.training.exerciseNotes[e.exerciseId]}</span></div>`}
+        ${e.note && html`<div class="small mt8" style="color:var(--info)">${e.note}</div>`}
         ${plates && html`<div class="small muted mt8">Plates per side for ${fmt(W)}: ${plates.plates.length ? plates.plates.join(' + ') : 'empty bar'}${plates.leftover ? ` (+${plates.leftover} lb unmatched)` : ''}</div>`}
-        <div class="row mt8" style="gap:6px">
-          <button class="btn small" onClick=${() => setWarm({ ...warm, [ei]: !warm[ei] })}>${warm[ei] ? 'Hide' : 'Warm-up'}</button>
+        <div class="row mt12" style="gap:6px">
+          <button class="btn small" onClick=${() => setWarm({ ...warm, [ei]: !warm[ei] })}><${Icon} name="flame" />${warm[ei] ? 'Hide warm-up' : 'Warm-up'}</button>
         </div>
         ${warm[ei] && html`<div class="feedback">
           ${W ? html`<div class="small">${warmups(s, ex, W).map((w) => {
@@ -251,15 +407,15 @@ export function Workout() {
             : html`<div class="small muted">Enter a working weight to see warm-up sets.</div>`}
         </div>`}
         <div class="set-grid head"><div>Set</div><div>Target</div><div>${ex?.equip === 'bodyweight' ? '+lb' : 'lb'}</div><div>Reps</div><div>RIR</div><div></div></div>
-        ${e.sets.map((st, si) => html`<${SetRow} ex=${ex} set=${st} i=${si} isBodyweight=${ex?.equip === 'bodyweight'}
+        ${e.sets.map((st, si) => html`<${SetRow} set=${st} i=${si} last=${lp?.sets[si]} isBodyweight=${ex?.equip === 'bodyweight'}
           onChange=${(p) => changeSet(ei, si, p)} onToggle=${() => toggle(ei, si)} />`)}
         <div class="row mt8" style="gap:6px">
           <button class="btn small" onClick=${() => mutate((x) => {
             const sets = x.exercises[ei].sets;
             const last = sets[sets.length - 1];
             sets.push({ tW: last?.tW ?? last?.w ?? null, tReps: last?.tReps ?? null, w: last?.w ?? null, reps: null, rir: null, done: false });
-          })}>+ Set</button>
-          ${e.sets.length > 1 && !e.sets[e.sets.length - 1].done && html`<button class="btn small" onClick=${() => mutate((x) => { x.exercises[ei].sets.pop(); })}>− Set</button>`}
+          })}><${Icon} name="plus" />Set</button>
+          ${e.sets.length > 1 && !e.sets[e.sets.length - 1].done && html`<button class="btn small" onClick=${() => mutate((x) => { x.exercises[ei].sets.pop(); })}>Remove set</button>`}
         </div>
         ${showFeedback && html`<div class="feedback">
           <div class="q">${MUSCLES[m].label} pump?</div>
@@ -272,8 +428,8 @@ export function Workout() {
       </div>`;
     })}
 
-    <button class="btn primary block mt16" onClick=${finish}>Finish workout</button>
-    <button class="btn ghost block mt8" style="color:var(--bad)" onClick=${discard}>Discard workout</button>
+    <button class="btn primary block xl mt16" onClick=${finish}>Finish Workout <${Icon} name="arrow" /></button>
+    <button class="btn ghost block mt8" style="color:var(--bad)" onClick=${discard}>Discard Workout</button>
 
     <${RestTimer} session=${session} mutate=${mutate} />
     ${info && html`<${ExerciseInfoSheet} exerciseId=${info} onClose=${() => setInfo(null)} />`}

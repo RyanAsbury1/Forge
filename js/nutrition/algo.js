@@ -14,15 +14,15 @@ export const TREND_ALPHA = 0.1; // smoothing for the displayed trend weight
 const WINDOW_DAYS = 28;
 
 export const ACTIVITY = {
-  sedentary: { f: 1.25, label: 'Mostly sitting', hint: 'Desk job, under ~5k steps' },
-  light: { f: 1.4, label: 'Lightly active', hint: 'Desk job + lifting, 5–8k steps' },
-  moderate: { f: 1.55, label: 'Active', hint: 'Lifting 3–5×/wk, 8–12k steps' },
-  very: { f: 1.7, label: 'Very active', hint: 'On your feet all day, or lots of cardio' },
-  extreme: { f: 1.9, label: 'Extremely active', hint: 'Manual labor + hard training' },
+  sedentary: { f: 1.25, label: 'Sedentary', hint: 'Little or no exercise' },
+  light: { f: 1.4, label: 'Lightly Active', hint: '1–3 workouts/week' },
+  moderate: { f: 1.55, label: 'Moderately Active', hint: '3–5 workouts/week' },
+  very: { f: 1.7, label: 'Very Active', hint: '6+ workouts/week' },
+  extreme: { f: 1.9, label: 'Extremely Active', hint: 'Manual labor plus hard training', hidden: true },
 };
 
 export const DIET_STYLES = {
-  balanced: { label: 'Balanced', hint: '~30% of calories from fat' },
+  balanced: { label: 'Flexible', hint: 'Balanced carbs and fat, ~30% of calories from fat' },
   lowfat: { label: 'Low fat', hint: '~20% fat, more carbs' },
   lowcarb: { label: 'Low carb', hint: '~20% carbs, more fat' },
   keto: { label: 'Keto', hint: '~30 g carbs, rest from fat' },

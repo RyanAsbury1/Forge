@@ -1,7 +1,12 @@
-import { html, render } from './lib.js';
+import {
+  html, render, useState, isAndroid, isIOS,
+} from './lib.js';
 import { initStore, useStore, update } from './store.js';
-import { useRoute, TabBar } from './ui/components.js';
+import { useRoute, Dock } from './ui/components.js';
 import { runCheckInIfDue } from './nutrition/algo.js';
+import { ensurePinned } from './motivation.js';
+import { QuickActions } from './ui/quick.js';
+import { SheetHost } from './ui/checkin.js';
 import { Onboarding } from './ui/onboarding.js';
 import { Today } from './ui/today.js';
 import {
@@ -12,25 +17,45 @@ import { Builder } from './ui/builder.js';
 import { Workout } from './ui/workout.js';
 import { Progress } from './ui/progress.js';
 import { More } from './ui/more.js';
+import {
+  Quests, GhostMode, CoachNotes, Journey, Achievements,
+} from './ui/motivate.js';
 
 const ROUTES = [
+  ['/today/quests', Quests], ['/today/ghost', GhostMode], ['/today/coach', CoachNotes],
+  ['/more/journey', Journey], ['/more/achievements', Achievements],
   ['/food/add', AddFood], ['/food/custom', CustomFood], ['/food/recipe', RecipeEditor], ['/food', FoodDiary],
   ['/train/build', Builder], ['/train/workout', Workout], ['/train/edit', EditRoutine], ['/train', Train],
   ['/progress', Progress], ['/more', More], ['/today', Today],
 ];
 
+document.documentElement.classList.toggle('android', isAndroid);
+document.documentElement.classList.toggle('ios', isIOS);
+
 function App() {
   const state = useStore();
   const { path } = useRoute();
+  const [quick, setQuick] = useState(false);
   if (!state.onboarded) return html`<${Onboarding} />`;
   const Screen = ROUTES.find(([p]) => path.startsWith(p))?.[1] || Today;
   // The workout screen is full-screen (no tab bar) so the rest timer sits at the bottom.
-  document.body.classList.toggle('no-tabbar', path.startsWith('/train/workout'));
-  return html`<div class="app"><${Screen} key=${path} /><${TabBar} path=${path} /></div>`;
+  document.body.classList.toggle('no-dock', path.startsWith('/train/workout'));
+  return html`<div class="app">
+    <${Screen} key=${path} />
+    <${Dock} path=${path} onPlus=${() => setQuick(true)} />
+    <${QuickActions} open=${quick} onClose=${() => setQuick(false)} />
+    <${SheetHost} />
+  </div>`;
 }
 
+// On launch and whenever the app comes back to the front: run the weekly nutrition check-in if
+// it's due, and pin today's / this week's / this month's quests if they aren't yet.
 function checkIn() {
-  update((s) => { if (s.onboarded) runCheckInIfDue(s); });
+  update((s) => {
+    if (!s.onboarded) return;
+    runCheckInIfDue(s);
+    ensurePinned(s);
+  });
 }
 
 async function main() {
@@ -41,7 +66,7 @@ async function main() {
     if (document.visibilityState === 'visible') checkIn();
   });
   // Offline caching on the real site; skipped on localhost (unless ?sw) so edits show up immediately.
-  const dev = ['localhost', '127.0.0.1'].includes(location.hostname) && !location.search.includes('sw');
+  const dev = (['localhost', '127.0.0.1'].includes(location.hostname) || location.hostname.endsWith('.localhost')) && !location.search.includes('sw');
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     if (dev) navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister()));
     else navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW registration failed', e));
