@@ -6,7 +6,7 @@ import {
   cloneMesocycle, SPLITS, weekVolume,
 } from '../training/engine.js';
 import {
-  TopBar, Header, Icon, Glyph, go, toast,
+  TopBar, Header, Icon, Glyph, go, toast, PageHead, RoundBtn, ProfileButton,
 } from './components.js';
 import { recoveryFor } from '../health.js';
 import { refreshWeekIfUntouched } from '../motivation.js';
@@ -183,7 +183,7 @@ export function Train() {
   }
 
   return html`<div class="screen">
-    <${TopBar} title="Train" right=${meso && html`<button class="icon-btn" onClick=${() => go('/train/build')} aria-label="New mesocycle"><${Icon} name="plus" /></button>`} />
+    <${PageHead} title="Train" over=${meso ? 'Your mesocycle' : 'Training'} right=${html`${meso && html`<${RoundBtn} icon="plus" label="New mesocycle" onClick=${() => go('/train/build')} />`}<${RoundBtn} icon="chart" label="Progress" onClick=${() => go('/progress?tab=performance')} /><${ProfileButton} />`} />
     ${main}
     <${HowItWorks} />
     ${past.length > 0 && html`<div class="section-label">Past mesocycles</div>

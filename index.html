@@ -16,8 +16,25 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
   <link rel="preload" href="fonts/Archivo.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="css/app.css" />
+  <script>
+    (function () {
+      try {
+        var t = JSON.parse(localStorage.getItem('forge-theme') || '{}');
+        var m = t.mode === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : (t.mode === 'light' ? 'light' : 'dark');
+        var el = document.documentElement;
+        el.dataset.mode = m;
+        if (t.palette && t.palette !== 'forge') el.dataset.palette = t.palette;
+        if (t.vars && t.vars[m]) for (var k in t.vars[m]) el.style.setProperty(k, t.vars[m][k]);
+        if (m === 'light') {
+          document.querySelector('meta[name="theme-color"]').content = '#f2f2f6';
+          document.querySelector('meta[name="color-scheme"]').content = 'light';
+          document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content = 'default';
+        }
+      } catch (e) { /* first launch */ }
+    })();
+  </script>
 </head>
-<body style="background:#07080b">
+<body>
   <div id="app"></div>
   <noscript>Forge needs JavaScript.</noscript>
   <script type="module" src="js/app.js"></script>

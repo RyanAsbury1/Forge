@@ -3,7 +3,7 @@ import {
 } from '../lib.js';
 import { update, useStore } from '../store.js';
 import {
-  entryTotals, expenditureSeries, trendSeries, dataQuality, goalEta,
+  entryTotals, expenditureSeries, trendSeries, dataQuality, goalEta, targetsOn,
 } from '../nutrition/algo.js';
 import {
   nextSession, rirFor, deloadWeek, sessionKey, allSessions,
@@ -105,7 +105,7 @@ export function WeekStrip({ s, selected, onPick }) {
       return html`<button class=${cls('wr', d === selected && 'on', future && 'future')}
         onClick=${() => onPick(d)} aria-label=${fmtDate(d, { noRelative: true })} aria-pressed=${d === selected}>
         <span>${DAY3[i]}</span>
-        <${Rings} size=${38} stroke=${4} rings=${[{ pct: tg ? kc / tg : 0, color: kcalColor(kc, tg), track: 'rgba(255,255,255,.1)' }]} />
+        <${Rings} size=${38} stroke=${4} rings=${[{ pct: tg ? kc / tg : 0, color: kcalColor(kc, tg), track: 'var(--fill-2)' }]} />
         ${trained.has(d) && html`<i class="pip"></i>`}
         <span class="dn">${parseYmd(d).getDate()}</span>
       </button>`;
@@ -113,7 +113,7 @@ export function WeekStrip({ s, selected, onPick }) {
   </div>`;
 }
 
-function MorningCheckIn({ s, t }) {
+export function MorningCheckIn({ s, t }) {
   const row = healthDay(s, t);
   const w = s.weights[t];
   const bits = [w != null && `${fmt(w, 1)} lb`, row.sleep != null && `${fmtH(row.sleep)} sleep`, row.energy != null && `energy ${row.energy}/5`].filter(Boolean);
@@ -128,7 +128,7 @@ function MorningCheckIn({ s, t }) {
   </button>`;
 }
 
-function CoachCard({ s }) {
+export function CoachCard({ s }) {
   const n = currentNote(s);
   return html`<button class="card coach-card rise" onClick=${() => go('/today/coach')}>
     <span class="avatar"><${CoachArt} size=${78} /></span>
@@ -138,7 +138,7 @@ function CoachCard({ s }) {
 
 function CaloriesCard({ s, t }) {
   const eaten = entryTotals(s.foodLog[t]);
-  const tg = s.targets;
+  const tg = targetsOn(s, t);
   const left = tg ? tg.kcal - eaten.kcal : null;
   const pct = tg?.kcal ? eaten.kcal / tg.kcal : 0;
   const over = left != null && left < 0;
@@ -147,7 +147,7 @@ function CaloriesCard({ s, t }) {
     <h2 class="sec-title">${over ? 'Calories Over' : 'Calories Left'}</h2>
     <div class="cal-row">
       <${Rings} size=${150} stroke=${12} label=${tg ? `${fmt(eaten.kcal)} of ${fmt(tg.kcal)} calories eaten` : 'No targets yet'}
-        rings=${[{ pct, color: over ? 'var(--over)' : 'var(--good)', track: 'rgba(255,255,255,.09)' }]}>
+        rings=${[{ pct, color: over ? 'var(--over)' : 'var(--good)', track: 'var(--fill-2)' }]}>
         <div class="big">${left == null ? '–' : fmt(Math.abs(left))}</div><div class="lbl">${over ? 'over' : 'left'}</div>
       <//>
       <div class="pcf" aria-label="Macros left today">
@@ -159,13 +159,13 @@ function CaloriesCard({ s, t }) {
       </div>
     </div>
     <div class="row mt16">
-      <button class="btn primary grow" onClick=${() => go(`/food/add?date=${t}&meal=${defaultMeal()}`)}>Log Food</button>
+      <button class="btn primary grow" onClick=${() => go(`/log?date=${t}`)}>Log Food</button>
       <button class="btn grow" onClick=${() => go('/food')}>Diary</button>
     </div>
   </div>`;
 }
 
-function WaterCard({ s, t }) {
+export function WaterCard({ s, t }) {
   const tr = tracking(s);
   if (!tr.water) return null;
   const ws = weekStart(t);
@@ -179,7 +179,7 @@ function WaterCard({ s, t }) {
     <div class="water-row">
       <button class="grow" style="background:none;border:0;padding:0;display:flex;justify-content:center;color:inherit" onClick=${() => openSheet('water')} aria-label="Water details">
         <${Rings} size=${150} stroke=${10} label=${`${fmt(had)} of ${fmt(tr.water)} ounces`}
-          rings=${[{ pct: had / tr.water, color: 'var(--water)', track: 'rgba(255,255,255,.09)' }]}>
+          rings=${[{ pct: had / tr.water, color: 'var(--water)', track: 'var(--fill-2)' }]}>
           <div class="big">${fmt(had)}<small> /${fmt(tr.water)}</small></div><div class="lbl">${fmt(tr.water)} oz</div>
         <//>
       </button>
@@ -203,13 +203,13 @@ export const questGlyph = (icon) => QUEST_GLYPH[icon] || 'target';
 // Where tapping a quest takes you.
 export function questAction(q, s, t = today()) {
   const map = {
-    workout: () => go('/train/workout'), protein: () => go(`/food/add?date=${t}&meal=${defaultMeal()}`),
+    workout: () => go('/train/workout'), protein: () => go(`/log?date=${t}`),
     weigh: () => openSheet('checkin'), water: () => openSheet('water'), sleep: () => openSheet('checkin'), steps: () => openSheet('checkin'),
   };
   return map[q.id] || (() => go('/today/quests'));
 }
 
-function QuestsCard({ s, m }) {
+export function QuestsCard({ s, m }) {
   const list = m.daily;
   if (!list.length) return null;
   const done = list.filter((q) => q.done).length;
@@ -225,7 +225,7 @@ function QuestsCard({ s, m }) {
   </div>`;
 }
 
-function UpNext({ s }) {
+export function UpNext({ s }) {
   const meso = activeMesoOf(s);
   const ns = meso ? nextSession(meso) : null;
   if (!meso) {
@@ -263,7 +263,7 @@ function UpNext({ s }) {
   </div>`;
 }
 
-function RecoveryCard({ s, t }) {
+export function RecoveryCard({ s, t }) {
   const r = recoveryFor(s, t);
   if (!r || r.status !== 'low') return null;
   return html`<button class="card amber recovery rise" onClick=${() => openSheet('checkin')}>
@@ -272,7 +272,7 @@ function RecoveryCard({ s, t }) {
   </button>`;
 }
 
-function GhostCard({ s }) {
+export function GhostCard({ s }) {
   const g = ghost(s, 30);
   const m = motivation(s);
   const lines = g.enough ? g.headline : [];
@@ -290,7 +290,7 @@ function GhostCard({ s }) {
   </div>`;
 }
 
-function StreaksCard({ m }) {
+export function StreaksCard({ m }) {
   const items = [
     ['dumbbell', '#9a7bff', m.streaks.workouts.cur, 'Workouts', 'workouts in a row on schedule'],
     ['drumstick', '#f2c224', m.streaks.protein.cur, 'Protein', 'days in a row hitting protein'],
@@ -321,7 +321,7 @@ function TrendCard({ label, value, unit, delta, deltaUnit, goodDown, values, col
 }
 
 // One reminder at a time: an overdue backup first, otherwise connecting Apple Health (iPhone).
-function Reminder({ s, t }) {
+export function Reminder({ s, t }) {
   const days = s.settings.lastBackup ? diffDays(s.settings.lastBackup, t) : null;
   const started = diffDays(s.createdAt, t);
   if ((days == null && started >= 3) || days > 14) {
@@ -346,7 +346,7 @@ function Reminder({ s, t }) {
   return null;
 }
 
-function InstallBanner({ s }) {
+export function InstallBanner({ s }) {
   if (isStandalone() || s.ui?.installDismissed) return null;
   const how = isIOS
     ? (/CriOS/.test(navigator.userAgent) ? 'In Chrome, tap Share, then Add to Home Screen.' : 'In Safari, tap Share, then Add to Home Screen.')

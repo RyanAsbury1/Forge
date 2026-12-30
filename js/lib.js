@@ -13,7 +13,10 @@ export const parseYmd = (s) => {
   const [y, m, d] = s.split('-').map(Number);
   return new Date(y, m - 1, d, 12); // noon avoids DST edge cases
 };
-export const today = () => ymd(new Date());
+// Tests can pin "today" to replay weeks of check-ins.
+let fixedToday = null;
+export const setToday = (d) => { fixedToday = d || null; };
+export const today = () => fixedToday || ymd(new Date());
 export const addDays = (s, n) => {
   const d = parseYmd(s);
   d.setDate(d.getDate() + n);

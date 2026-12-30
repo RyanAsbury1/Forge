@@ -6,7 +6,7 @@ import { useStore, getPhoto } from '../store.js';
 // ---- Hash router with push/pop transitions and scroll memory ----
 const routeListeners = new Set();
 export function parseRoute() {
-  const raw = location.hash.replace(/^#/, '') || '/today';
+  const raw = location.hash.replace(/^#/, '') || '/dash';
   const [path, qs] = raw.split('?');
   return { path, params: Object.fromEntries(new URLSearchParams(qs || '')) };
 }
@@ -48,7 +48,7 @@ export function useRoute() {
   return r;
 }
 export const go = (path) => { location.hash = path; };
-export const back = (fallback = '/today') => {
+export const back = (fallback = '/dash') => {
   if (history.length > 1) history.back();
   else go(fallback);
 };
@@ -446,7 +446,7 @@ export function Rings({ size = 120, stroke = 10, gap = 4, rings, children, label
         const pct = Math.max(0, Math.min(1, r.pct || 0));
         const color = r.color === 'grad' ? `url(#${id})` : r.color;
         return html`<g>
-          <circle cx=${c} cy=${c} r=${rad} fill="none" stroke=${r.track || 'rgba(255,255,255,.07)'} stroke-width=${stroke} />
+          <circle cx=${c} cy=${c} r=${rad} fill="none" stroke=${r.track || 'var(--fill)'} stroke-width=${stroke} />
           ${pct > 0 && html`<circle cx=${c} cy=${c} r=${rad} fill="none" stroke=${color} stroke-width=${stroke} stroke-linecap="round"
             stroke-dasharray=${`${circ * pct} ${circ}`} transform=${`rotate(-90 ${c} ${c})`} />`}
         </g>`;
@@ -550,6 +550,23 @@ const ICONS = {
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.5 9.5h.01',
   install: 'M12 3v12M7 10l5 5 5-5M5 21h14',
   share: 'M12 15V3.5M8 7.5l4-4 4 4M6 11H4.5v9.5h15V11H18',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  basket: 'M3.5 9.5h17l-1.8 10H5.3zM8 9.5 11 4M16 9.5 13 4M9 13.5v3M15 13.5v3M12 13.5v3',
+  dots: 'M12 5h.01M12 12h.01M12 19h.01',
+  compass: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM15.5 8.5l-2 5-5 2 2-5z',
+  keyboard: 'M3 6.5h18v11H3zM7 10h.01M10 10h.01M13 10h.01M16 10h.01M8 14h8',
+  torch: 'M8 3h8l-1 6H9zM9 9h6v12H9zM12 13v3',
+  label: 'M5 3.5h14v17H5zM8 7.5h8M8 10.5h8M8 13.5h5M8 16.5h3',
+  ai: 'M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6zM18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8zM5.5 15l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z',
+  filter: 'M4 5h16l-6 7.5V19l-4 1.5v-8z',
+  sort: 'M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5',
+  heartfill: 'M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z',
+  shutter: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
+  collapse: 'M6 15l6-6 6 6',
+  edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
+  pause2: 'M9 5v14M15 5v14',
+  eyeoff: 'M3 3l18 18M10.6 6.2A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-2.6 3.2M6.6 7.6C4.4 9.2 3 12 3 12s4 6 9 6c1.4 0 2.7-.4 3.9-1M9.9 9.9a3 3 0 0 0 4.2 4.2',
+  key: 'M14.5 9.5a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM13.3 12.3 20 19M17 16l2-2M18.5 17.5l1.5-1.5',
 };
 // filled: solid shape instead of an outline (stars, play, flame).
 export function Icon({ name, filled, size, label }) {
@@ -612,6 +629,11 @@ const GLYPHS = {
   run: html`<circle cx="15" cy="4.2" r="2.4" /><path d="M9.6 7.6h4.8l3.2 3.4 2.8.4-.3 1.9-3.6-.5-1.5-1.5-1.4 3.6 2.9 2.2-1.2 5-1.9-.5.9-3.7-3.2-2.3-1.6 3.4-4.8 1-.4-1.9 3.8-.8 3-6.5-1.6.1-1.6 2.4-1.6-1.1 2.2-3.2z" />`,
   burst: html`<path d="M12 2l2.2 5.6 5.9-1.2-3.4 5 3.8 4.6-5.9.2L12 22l-2.6-5.8-5.9-.2 3.8-4.6-3.4-5 5.9 1.2z" /><circle cx="12" cy="12" r="3" fill="#fff" opacity=".35" />`,
   muscle: html`<path d="M5 18.5c0-5.2 1.6-9.3 4-11.6l-1.4-2.6 2.8-1.3 2.1 3.5-1.8 1.9c.8 1.7 2 2.6 3.8 2.6 2.2 0 3.8 1.6 4.4 4.3l.6 3.2c-3.2 2.4-9.7 2.6-14.5 0z" />`,
+  dashboard: html`<rect x="3" y="3" width="8" height="10" rx="2.4" /><rect x="13" y="3" width="8" height="6" rx="2.4" opacity=".7" /><rect x="3" y="15" width="8" height="6" rx="2.4" opacity=".7" /><rect x="13" y="11" width="8" height="10" rx="2.4" />`,
+  foodlog: html`<rect x="4" y="2.5" width="16" height="19" rx="3.5" /><path d="M8 7.5h8M8 11.5h8M8 15.5h5" stroke="#0b0b12" stroke-width="1.9" stroke-linecap="round" opacity=".55" />`,
+  strategy: html`<circle cx="12" cy="12" r="9.5" opacity=".38" /><path d="M16.6 7.4 13.9 13.9 7.4 16.6l2.7-6.5z" /><circle cx="12" cy="12" r="1.4" fill="#0b0b12" opacity=".5" />`,
+  watch: html`<rect x="6" y="6" width="12" height="12" rx="3.6" /><path d="M8.5 6 9.3 2.5h5.4L15.5 6M8.5 18l.8 3.5h5.4l.8-3.5" opacity=".55" /><path d="M12 9.2V12l1.8 1.2" fill="none" stroke="#0b0b12" stroke-width="1.7" stroke-linecap="round" opacity=".55" />`,
+  steps: html`<path d="M7.5 3c1.9 0 3 2.3 3 5.2 0 2.2-.8 3.8-1.2 5.3H5.4C5 12 4.5 10.4 4.5 8.2 4.5 5.3 5.6 3 7.5 3z" /><rect x="5.2" y="14.6" width="4.3" height="3.6" rx="1.8" /><path d="M16.5 7c1.9 0 3 2.3 3 5.2 0 2.2-.5 3.8-.9 5.3h-3.9c-.4-1.5-1.2-3.1-1.2-5.3 0-2.9 1.1-5.2 3-5.2z" opacity=".7" /><rect x="14.5" y="18.6" width="4.3" height="3.6" rx="1.8" opacity=".7" />`,
 };
 export function Glyph({ name, color, size, label }) {
   return html`<svg viewBox="0 0 24 24" width=${size} height=${size} fill="currentColor" style=${color ? `color:${color}` : ''}
@@ -620,19 +642,44 @@ export function Glyph({ name, color, size, label }) {
 
 // Bottom tab bar: four tabs and a center + that opens Quick Log.
 export function Dock({ path, onPlus }) {
-  const tab = ([p, icon, label]) => {
-    const on = path.startsWith(p);
+  const tab = ([p, icon, label, also = []]) => {
+    const on = path.startsWith(p) || also.some((a) => path.startsWith(a));
     return html`<a href=${`#${p}`} class=${cls(on && 'on')} aria-current=${on ? 'page' : undefined}
       onClick=${(e) => {
         if (path === p) { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); } else haptic();
       }}><${Glyph} name=${icon} /><span>${label}</span></a>`;
   };
   return html`<nav class="dock" aria-label="Main">
-    ${tab(['/today', 'home', 'Home'])}${tab(['/food', 'forkknife', 'Food'])}
-    <button class="dock-fab" aria-label="Quick log" onClick=${() => { haptic(); onPlus(); }}><${Icon} name="plus" /></button>
-    ${tab(['/train', 'dumbbell', 'Train'])}${tab(['/progress', 'bars', 'Progress'])}
+    ${tab(['/dash', 'dashboard', 'Dashboard', ['/more', '/today']])}${tab(['/food', 'foodlog', 'Food Log'])}
+    <button class="dock-fab" aria-label="Shortcuts" onClick=${() => { haptic(); onPlus(); }}><${Icon} name="plus" /></button>
+    ${tab(['/strategy', 'strategy', 'Strategy'])}${tab(['/train', 'dumbbell', 'Train', ['/progress']])}
   </nav>`;
 }
+
+// The food search bar that sits above the tab bar on Dashboard and Food Log, as a shortcut into the logger.
+export function LogBar({ date, time }) {
+  const q = `${date ? `&date=${date}` : ''}${time != null ? `&time=${time}` : ''}`;
+  return html`<div class="logbar" role="search">
+    <button class="lb-field" onClick=${() => { haptic(); go(`/log?tab=search&focus=1${q}`); }}>
+      <${Icon} name="search" /><span>Search for a food</span></button>
+    <button class="lb-btn" aria-label="Scan a barcode" onClick=${() => { haptic(); go(`/log?tab=scan${q}`); }}><${Icon} name="barcode" /></button>
+    <button class="lb-btn ai" aria-label="Log with AI" onClick=${() => { haptic(); go(`/log?tab=ai${q}`); }}><${Icon} name="ai" /></button>
+  </div>`;
+}
+
+// Root-screen title: a big condensed uppercase word with round buttons on the right.
+export function PageHead({ title, over, right, onTitle }) {
+  useEffect(() => { currentBack = null; });
+  return html`<header class="pagehead">
+    <div class="ph-row">
+      <div class="ph-text">${over && html`<div class="ph-over">${over}</div>`}
+        ${onTitle ? html`<button class="ph-title-btn" onClick=${onTitle}><h1>${title}</h1><${Icon} name="chevdown" /></button>` : html`<h1>${title}</h1>`}</div>
+      <div class="tb-right">${right}</div>
+    </div>
+  </header>`;
+}
+export const RoundBtn = ({ icon, label, onClick, glyph }) => html`<button class="round-btn" aria-label=${label} onClick=${() => { haptic(); onClick(); }}>
+  ${glyph ? html`<${Glyph} name=${glyph} />` : html`<${Icon} name=${icon} />`}</button>`;
 
 export function Empty({ children, icon }) {
   return html`<div class="empty">${icon && html`<span class="li-icon"><${Icon} name=${icon} /></span>`}${children}</div>`;

@@ -1,74 +1,28 @@
 import {
-  html, useState, today, fmt, cls, DAY_NAMES, isIOS,
+  html, useState, today, fmt, cls, isIOS, addDays,
 } from '../lib.js';
 import { update } from '../store.js';
 import {
-  ACTIVITY, DIET_STYLES, computeTargets, formulaExpenditure, runCheckInIfDue,
+  ACTIVITY, SESSIONS, prior, defaultProgram, startingPlan, commitProgram, recommendedRate, safety, SAFETY_TEXT,
 } from '../nutrition/algo.js';
-import { EXPERIENCE } from '../training/library.js';
 import { suggestedWater, defaultTracking } from '../health.js';
 import { ensurePinned } from '../motivation.js';
 import {
-  Seg, Field, NumInput, Icon, Glyph, Picker, StepField, Toggle, Rings, Sheet,
+  Field, NumInput, Icon, Glyph, Toggle, Sheet,
 } from './components.js';
 import { LogoMark, Mountains } from './art.js';
 import { HealthGuide } from './help.js';
+import {
+  Flow, Choice, WeightDial, GoalSteps, goalStepCount, goalStepAt, ProgramSteps, ProgramReady,
+} from './strategy.js';
 
-export const RATE_OPTIONS = {
-  lose: [[0.25, 'Gentle'], [0.5, 'Moderate'], [0.75, 'Fast'], [1.0, 'Aggressive']],
-  gain: [[0.1, 'Lean'], [0.25, 'Moderate'], [0.5, 'Fast']],
-};
-const GOALS = [
-  ['lose', 'Lose Fat', 'Drop body fat', 'stand', 'var(--good)'],
-  ['maintain', 'Maintain', 'Keep your weight', 'walk', '#7f95ff'],
-  ['gain', 'Build Muscle', 'Gain lean mass', 'muscle', '#c9a6ff'],
-];
-const ACT_ICON = { sedentary: ['stand', 'var(--good)'], light: ['walk', '#9a7bff'], moderate: ['run', '#f2c224'], very: ['burst', '#f2c224'] };
-
-// Option card: colored icon in a dark circle, title + subtitle, purple border and check when chosen.
+// Option card used by Settings screens.
 export function OptionCard({ on, onClick, glyph, color, title, sub }) {
   return html`<button class=${cls('option', on && 'on')} aria-pressed=${!!on} onClick=${onClick}>
     <span class="opt-ic"><${Glyph} name=${glyph} color=${color} /></span>
     <div class="grow"><div class="ot">${title}</div>${sub && html`<div class="os">${sub}</div>`}</div>
     ${on && html`<span class="checkmark"><${Icon} name="check" /></span>`}
   </button>`;
-}
-
-const rateLabel = (v, w, label) => (w ? `~${fmt((v / 100) * w, (v / 100) * w < 1 ? 2 : 1)} lb/week` : `${v}% per week`) + (label ? ` · ${label}` : '');
-
-export function GoalFields({ goal, weight, set }) {
-  return html`
-    <div class="col mb16" style="gap:10px">
-      ${GOALS.map(([k, t, sub, g, c]) => html`<${OptionCard} on=${goal.type === k} glyph=${g} color=${c} title=${t} sub=${sub}
-        onClick=${() => set({ type: k, ratePct: k === 'lose' ? 0.5 : k === 'gain' ? 0.25 : goal.ratePct })} />`)}
-    </div>
-    ${goal.type !== 'maintain' && html`<${Field} label="Weekly Rate"
-      hint=${goal.type === 'gain' ? 'Slower gains keep fat gain low. Moderate suits most intermediates.' : 'Faster cuts cost more muscle and training performance. Moderate to fast is a good middle.'}>
-      <${Picker} icon="target" value=${goal.ratePct} ariaLabel="Weekly rate" onChange=${(v) => set({ ratePct: Number(v) })}
-        options=${(RATE_OPTIONS[goal.type] || []).map(([v, l]) => [v, rateLabel(v, weight, l)])}
-        display=${rateLabel(goal.ratePct, weight)} />
-    </${Field}>`}
-    ${goal.type !== 'maintain' && html`<${Field} label="Goal Weight" opt="Optional">
-      <${NumInput} value=${goal.goalWeight} onChange=${(v) => set({ goalWeight: v })} suffix="lb" placeholder="e.g. 155" />
-    </${Field}>`}`;
-}
-
-export function DietFields({ goal, set, exp, setExp, checkInDay = true }) {
-  return html`
-    <${Field} label="Diet Style" hint=${DIET_STYLES[goal.dietStyle]?.hint}>
-      <${Picker} value=${goal.dietStyle} ariaLabel="Diet style" onChange=${(v) => set({ dietStyle: v })}
-        options=${Object.entries(DIET_STYLES).map(([k, v]) => [k, v.label])} />
-    </${Field}>
-    <${Field} label="Protein per Lb" hint="Grams per pound of body weight. 1.0 is the RP-style default; go higher on hard cuts.">
-      <${StepField} value=${goal.proteinPerLb} step=${0.1} min=${0.6} max=${1.5} ariaLabel="Protein per pound"
-        format=${(v) => `${fmt(v, 2).replace(/0$/, '')} g/lb`} onChange=${(v) => set({ proteinPerLb: v })} />
-    </${Field}>
-    ${setExp && html`<${Field} label="Lifting Experience" hint="Sets your starting volume per muscle.">
-      <${Picker} value=${exp} ariaLabel="Lifting experience" onChange=${setExp} options=${Object.entries(EXPERIENCE).map(([k, v]) => [k, v.label])} />
-    </${Field}>`}
-    ${checkInDay && html`<${Field} label="Weekly Check-In Day" hint="Each week on this day Forge updates your expenditure and targets.">
-      <${Picker} value=${goal.checkInDay} ariaLabel="Check-in day" onChange=${(v) => set({ checkInDay: Number(v) })} options=${DAY_NAMES.map((d, i) => [i, d])} />
-    </${Field}>`}`;
 }
 
 // A row that opens a native picker: "Water Target / ~90 oz  ›".
@@ -91,6 +45,7 @@ export const STEP_OPTIONS = [[0, 'Off'], ...range(2000, 20000, 500, (v) => fmt(v
 export const TOGGLES = [
   ['rhr', 'Resting Heart Rate', 'heart', '#34c68e'], ['hrv', 'HRV', 'hrv', '#34c68e'], ['bodyFat', 'Body Fat %', 'bodyfat', '#c9b8ff'],
   ['cardio', 'Cardio', 'cardio', '#34c68e'], ['vo2', 'VO2 Max', 'vo2', '#34c68e'],
+  ['watchKcal', 'Apple Watch Calories', 'watch', '#ff8a4c'],
 ];
 
 export function TrackFields({ tr, set }) {
@@ -106,133 +61,195 @@ export function TrackFields({ tr, set }) {
     </div>`;
 }
 
-const YEAR = new Date().getFullYear();
-const YEARS = Array.from({ length: YEAR - 13 - 1930 + 1 }, (_, i) => YEAR - 13 - i).map((y) => [y, String(y)]);
-const HEIGHTS = range(48, 90, 1, (v) => `${v} in (${Math.floor(v / 12)}′${v % 12}″)`);
-const WEIGHTS = range(80, 450, 1, (v) => `${v} lb`);
+
+// Body-fat ranges for a rough visual estimate. Optional; a measurement later replaces it.
+const BF = {
+  male: [[10, '8–12%', 'Visible abs, clear muscle lines'], [15, '13–17%', 'Some ab outline, lean'], [20, '18–22%', 'Soft midsection, no abs'], [26, '23–29%', 'Rounder waist'], [33, '30%+', 'Most fat around the middle']],
+  female: [[18, '15–20%', 'Very lean, visible muscle'], [23, '21–25%', 'Lean and fit'], [28, '26–30%', 'Healthy average'], [33, '31–35%', 'Softer shape'], [40, '36%+', 'Higher body fat']],
+};
+const LIFT = [['none', 'Never lifted', 'Or not in a long time'], ['beginner', 'Beginner', 'Under a year of consistent lifting'], ['intermediate', 'Intermediate', '1–3 years'], ['advanced', 'Advanced', '3+ years of serious training']];
+const CARDIO = [['none', 'Rarely', 'Little or no cardio'], ['some', 'Some', 'A few sessions a week'], ['lots', 'A lot', 'Endurance training or sport most days']];
+const YESNO = [['no', 'No'], ['yes', 'Yes'], ['skip', 'Prefer not to say']];
+
+function Ask({ q, why, value, onChange }) {
+  return html`<div class="card ask">
+    <div class="b">${q}</div>${why && html`<div class="tiny muted mt4">${why}</div>`}
+    <div class="ask-opts mt12">${YESNO.map(([v, l]) => html`<button class=${cls(value === v && 'on')} aria-pressed=${value === v} onClick=${() => onChange(v)}>${l}</button>`)}</div>
+  </div>`;
+}
 
 export function Onboarding() {
-  const [step, setStep] = useState(0);
-  const [p, setP] = useState({ sex: 'male', birthYear: 1995, heightIn: 70, weight: null, activity: 'light', startExpenditure: null });
-  const [goal, setGoal] = useState({ type: 'maintain', ratePct: 0.5, dietStyle: 'balanced', proteinPerLb: 1.0, checkInDay: 1, goalWeight: null });
-  const [exp, setExp] = useState('intermediate');
+  const [i, setI] = useState(0);
+  const [p, setP] = useState({
+    sex: null, birthDate: '1995-06-15', heightIn: 70, weight: 180, activity: 'moderate', sessions: 2, liftExp: 'intermediate', cardioExp: 'some',
+    bodyFatPct: null, safety: {}, startExpenditure: null, units: 'lb',
+  });
   const [tr, setTr] = useState(defaultTracking());
-  const [trTouched, setTrTouched] = useState(false);
+  const [goal, setGoal] = useState({ type: 'maintain', ratePct: 0, goalWeight: null, checkInDay: 1 });
+  const [prog, setProg] = useState({ ...defaultProgram(), proteinPerLb: 0.8 });
   const [guide, setGuide] = useState(false);
-  const setGoalPart = (x) => setGoal({ ...goal, ...x });
-  const profile = {
-    sex: p.sex, birthYear: p.birthYear, heightIn: p.heightIn, activity: p.activity, units: 'lb', startExpenditure: p.startExpenditure || null,
+  const [editExp, setEditExp] = useState(false);
+  const [metric, setMetric] = useState(false);
+  const set = (x) => setP((cur) => ({ ...cur, ...x }));
+  // A draft state so the engine can preview numbers before anything is saved.
+  const draft = {
+    _rev: `ob${JSON.stringify([p, goal])}`, profile: { ...p, units: 'lb', startWeight: p.weight }, weights: { [today()]: p.weight }, foodLog: {}, dayStatus: {}, context: {}, health: { days: {}, bodyFat: {} },
+    goal: { ...goal, startWeight: p.weight, startDate: today() }, program: prog, programHistory: [], checkIns: [], settings: {}, training: { mesocycles: [] }, createdAt: today(),
   };
-  const last = 6;
-  const canNext = step !== 1 || (p.weight > 50 && p.birthYear > 1900 && p.heightIn > 36);
+  const sf = safety(draft);
+  const pr = prior(draft, p.weight);
+  const goalN = goalStepCount(goal.type);
+  // Steps: 0 welcome · 1 overview · basics 2–10 · tracking 11 · estimate 12 · goal · program (diet, training, protein, split, ready)
+  const BASICS = 11;
+  const G0 = 13;
+  const P0 = G0 + goalN;
+  const N = P0 + 5;
   const next = () => {
-    if (step === 1 && !trTouched) setTr({ ...tr, water: suggestedWater(p.weight) });
-    setStep(step + 1);
-    window.scrollTo(0, 0);
+    if (i === 5) setTr((t) => ({ ...t, water: suggestedWater(p.weight) }));
+    if (i === BASICS + 1 && sf.maintainOnly) setGoal({ type: 'maintain', ratePct: 0, goalWeight: null, checkInDay: 1 });
+    if (i === P0 + 3) {
+      const plan = startingPlan({ ...draft, goal }, goal, prog);
+      setProg((x) => ({ ...x, avgKcal: plan.kcal }));
+    }
+    setI(i + 1);
   };
-
   const finish = () => {
     update((s) => {
-      s.profile = { ...s.profile, ...profile };
-      s.goal = { ...s.goal, ...goal };
+      s.profile = { ...s.profile, ...p, birthYear: Number(p.birthDate.slice(0, 4)), startWeight: p.weight };
       s.weights[today()] = p.weight;
-      s.training.experience = exp;
+      s.training.experience = p.liftExp === 'none' ? 'beginner' : p.liftExp;
       s.tracking = { ...s.tracking, ...tr };
-      s.onboarded = true;
       s.createdAt = today();
-      runCheckInIfDue(s);
+      s.goal = { ...s.goal, ...goal, startDate: today(), startWeight: p.weight };
+      const plan = startingPlan(s, s.goal, prog);
+      commitProgram(s, { ...prog, mode: 'coached', avgKcal: plan.kcal, start: today() });
+      s.checkIns = [{ id: `${today()}-start`, date: today(), type: 'start', seen: true, newKcal: plan.kcal }];
+      s.onboarded = true;
       ensurePinned(s);
     });
-    location.hash = '/today';
+    location.hash = '/dash';
   };
+  const back = () => setI(Math.max(0, i - 1));
 
-  const est = p.weight ? (p.startExpenditure || formulaExpenditure(profile, p.weight)) : null;
-  const preview = est ? computeTargets({ goal, profile }, est, p.weight) : null;
-  const setTrack = (x) => { setTrTouched(true); setTr({ ...tr, ...x }); };
-
-  let body;
-  let cta = 'Continue';
-  if (step === 0) {
-    const tile = (g, title, sub) => html`<div class="feat"><span class="fi"><${Glyph} name=${g} /></span><div><b>${title}</b>${sub && html`<div class="fs">${sub}</div>`}</div></div>`;
-    cta = 'Get Started';
-    body = html`<div class="ob-welcome">
+  if (i === 0) {
+    return html`<div class="ob"><div class="ob-body"><div class="ob-welcome">
       <div class="mountains"><${Mountains} /></div>
       <span class="logo-mark"><${LogoMark} size=${104} /></span>
       <h1 class="wordmark">FORGE</h1>
-      <div class="tagline">Train Smarter.<br /><span>Live Stronger.</span></div>
-      <div class="feat-grid">
-        ${tile('quick', 'Adaptive Nutrition')}${tile('dumbbell', 'RP-Style Training')}
-        ${tile('trophy', 'Ghost Mode', 'You vs. You')}${tile('lock', 'Private by Design')}
-      </div>
-    </div>`;
-  } else if (step === 1) {
-    body = html`<h1>About You</h1>
-      <p class="lead">Let's get the basics. This is only used for your calorie estimate.</p>
-      <${Field} label="Sex"><${Seg} options=${[['male', 'Male'], ['female', 'Female']]} value=${p.sex} onChange=${(v) => setP({ ...p, sex: v })} /></${Field}>
-      <${Field} label="Birth Year"><${Picker} right value=${p.birthYear} options=${YEARS} ariaLabel="Birth year" onChange=${(v) => setP({ ...p, birthYear: v })} /></${Field}>
-      <${Field} label="Height"><${Picker} right value=${p.heightIn} options=${HEIGHTS} ariaLabel="Height in inches" display=${html`${p.heightIn}<small>in</small>`} onChange=${(v) => setP({ ...p, heightIn: v })} /></${Field}>
-      <${Field} label="Current Weight"><${Picker} right value=${p.weight} options=${WEIGHTS} ariaLabel="Current weight in pounds"
-        display=${p.weight ? html`${p.weight}<small>lb</small>` : html`<span class="muted">Choose</span>`} onChange=${(v) => setP({ ...p, weight: v })} /></${Field}>`;
-  } else if (step === 2) {
-    body = html`<h1>Activity</h1>
-      <p class="lead">How active are you?</p>
-      <div class="col mb16" style="gap:10px">
-        ${Object.entries(ACTIVITY).filter(([, a]) => !a.hidden || p.activity === 'extreme').map(([k, a]) => html`<${OptionCard} on=${p.activity === k}
-          glyph=${ACT_ICON[k]?.[0] || 'burst'} color=${ACT_ICON[k]?.[1] || '#f2c224'} title=${a.label} sub=${a.hint}
-          onClick=${() => setP({ ...p, activity: k })} />`)}
-      </div>
-      <${Field} label="Current Expenditure" opt="Optional"
-        hint="If MacroFactor or another app has been estimating your TDEE, enter its latest number. It's a better starting point than any formula.">
-        <div class="input-wrap has-prefix"><span class="prefix"><${Icon} name="left" /></span>
-          <${NumInput} decimal=${false} value=${p.startExpenditure} onChange=${(v) => setP({ ...p, startExpenditure: v })} suffix="cal/day"
-            placeholder=${p.weight ? fmt(formulaExpenditure(profile, p.weight)) : '2,600'} /></div>
-      </${Field}>`;
-  } else if (step === 3) {
-    body = html`<h1>Your Goal</h1><p class="lead">What's your goal?</p><${GoalFields} goal=${goal} weight=${p.weight} set=${setGoalPart} />`;
-  } else if (step === 4) {
-    body = html`<h1>Macros</h1><p class="lead">Set your diet style & protein goal.</p>
-      <${DietFields} goal=${goal} set=${setGoalPart} exp=${exp} setExp=${setExp} checkInDay=${false} />`;
-  } else if (step === 5) {
-    body = html`<h1>What You Track</h1><p class="lead">Track what matters.</p>
-      <${TrackFields} tr=${tr} set=${setTrack} />
-      <button class="row-card mt8" onClick=${() => setGuide(true)}>
-        <span class="rc-ic"><${Glyph} name="heart" color="#ff5fb4" /></span>
-        <div class="grow"><div class="rt">Set up Apple Health</div><div class="rs">(Optional${isIOS ? '' : ', iPhone only'})</div></div>
-        <span class="chev"><${Icon} name="right" /></span>
-      </button>
-      <p class="tiny muted mt8">You can change all of this later in Settings → Health Tracking.</p>
-      <${Sheet} open=${guide} onClose=${() => setGuide(false)} title="Apple Health"><${HealthGuide} compact /></${Sheet}>`;
-  } else {
-    cta = 'Let\u2019s Go';
-    const share = (k, kc) => (preview ? (preview[k] * kc) / preview.kcal : 0);
-    const arc = (k, kc, color, glyph, label) => html`<div class="ma">
-      <${Rings} size=${92} stroke=${9} rings=${[{ pct: Math.max(0.18, Math.min(1, share(k, kc) * 2.2)), color, track: 'rgba(255,255,255,.08)' }]}
-        label=${`${preview?.[k]} grams ${label}`}><span class="fi" style="width:30px;height:30px"><${Glyph} name=${glyph} color=${color} /></span><//>
-      <div class="mv">${preview?.[k]}g</div><div class="mk">${label}</div></div>`;
-    body = html`<div class="allset">
-      <div class="ok"><${Icon} name="check" /></div>
-      <h1>You're All Set!</h1>
-      <p class="lead" style="margin-bottom:22px">Here are your personalized targets based on your inputs.</p>
-      ${preview && html`<div style="display:flex;justify-content:center">
-        <${Rings} size=${220} stroke=${14} rings=${[{ pct: 0.78, color: 'var(--good)', track: 'rgba(24,180,173,.35)' }]} label=${`${fmt(preview.kcal)} calories per day`}>
-          <div class="big">${fmt(preview.kcal)}</div><div class="lbl">cal/day</div>
-        <//></div>
-      <div class="macro-arcs">
-        ${arc('protein', 4, 'var(--protein)', 'drumstick', 'Protein')}${arc('carbs', 4, 'var(--carbs)', 'grain', 'Carbs')}${arc('fat', 9, 'var(--fat)', 'avocado', 'Fats')}
-      </div>`}
-      <div class="tip-card">
-        <span class="fi"><${Glyph} name="bulb" /></span>
-        <div><b>Pro Tips:</b><p>Track consistently, hit your protein goal, and prioritize whole foods. Weigh in most mornings: your targets adapt to your real data within 2–3 weeks.</p></div>
-      </div>
-      <p class="tiny muted mt12">Starting expenditure estimate: ${fmt(est)} cal/day${p.startExpenditure ? ' (yours)' : ' (formula)'}.</p>
-    </div>`;
+      <div class="tagline">Eat with a plan.<br /><span>Train with a purpose.</span></div>
+      <p class="muted center" style="max-width:320px;margin:18px auto 0">Nutrition that adapts to your real data, and training built around the muscles you care about. Everything stays on your phone.</p>
+    </div></div>
+    <div class="ob-foot"><button class="btn primary xl" onClick=${() => setI(1)}>Get Started <${Icon} name="arrow" /></button></div></div>`;
   }
 
-  return html`<div class="ob">
-    ${step > 0 && html`<div><button class="nav-back" onClick=${() => { setStep(step - 1); window.scrollTo(0, 0); }} aria-label="Back"><${Icon} name="left" /></button></div>`}
-    <div class="ob-body">${body}</div>
-    <div class="ob-foot">
-      <button class="btn primary xl" disabled=${!canNext} onClick=${() => (step < last ? next() : finish())}>${cta} <${Icon} name="arrow" /></button>
-    </div>
-  </div>`;
+  let title = '';
+  let body = null;
+  let cta = 'Next';
+  let disabled = false;
+  if (i === 1) {
+    title = 'Three quick parts';
+    cta = 'Start with the basics';
+    const row = (n, t, sub) => html`<div class="ov-row"><span class="ov-n">${n}</span><div><div class="b">${t}</div><div class="small muted">${sub}</div></div></div>`;
+    body = html`<div class="card">${row(1, 'About you', 'Size, age and activity give Forge a starting estimate of what you burn.')}${row(2, 'Your goal', 'Lose, maintain, gain or recomposition, and how fast.')}${row(3, 'Your program', 'Calories and macros for each day of the week.')}</div>
+      <p class="small muted">About three minutes. You can change any of it later.</p>`;
+  } else if (i === 2) {
+    title = 'Sex';
+    body = html`<p class="muted">Used only for the starting calorie estimate (men and women burn slightly different amounts at the same size).</p>
+      <div class="col">${[['male', 'Male'], ['female', 'Female'], ['unspecified', 'Prefer not to say']].map(([v, l]) => html`<${Choice} on=${p.sex === v} title=${l} sub=${v === 'unspecified' ? 'Forge uses an average and a wider range' : null} onClick=${() => set({ sex: v })} />`)}</div>`;
+    disabled = !p.sex;
+  } else if (i === 3) {
+    title = 'Birthday';
+    const age = Math.floor((new Date() - new Date(`${p.birthDate}T12:00`)) / 3.15576e10);
+    body = html`<input class="input big-date" type="date" value=${p.birthDate} max=${addDays(today(), -365 * 13)} min="1920-01-01" onChange=${(e) => e.target.value && set({ birthDate: e.target.value })} />
+      <p class="center muted mt12">${age} years old</p>
+      ${age < 18 && html`<div class="notice small mt8">${SAFETY_TEXT.under18}</div>`}`;
+  } else if (i === 4) {
+    title = 'Height';
+    const ft = Math.floor(p.heightIn / 12);
+    const inch = Math.round(p.heightIn % 12);
+    body = html`<div class="seg mb16">${[[false, 'ft / in'], [true, 'cm']].map(([v, l]) => html`<button class=${metric === v ? 'on' : ''} onClick=${() => setMetric(v)}>${l}</button>`)}</div>
+      ${metric ? html`<div class="dial"><div class="dial-v num">${fmt(p.heightIn * 2.54)}<span>cm</span></div>
+          <input class="ruler" type="range" min="120" max="220" step="1" value=${Math.round(p.heightIn * 2.54)} aria-label="Height in centimeters" onInput=${(e) => set({ heightIn: Number(e.target.value) / 2.54 })} /></div>`
+        : html`<div class="dial"><div class="dial-v num">${ft}′ ${inch}″</div>
+          <input class="ruler" type="range" min="48" max="90" step="1" value=${Math.round(p.heightIn)} aria-label="Height in inches" onInput=${(e) => set({ heightIn: Number(e.target.value) })} /></div>`}`;
+  } else if (i === 5) {
+    title = 'Current weight';
+    body = html`<p class="muted">A recent morning weigh-in is best. Forge builds your trend from here.</p>
+      <${WeightDial} value=${p.weight} onChange=${(v) => set({ weight: v })} min=${80} max=${450} />`;
+  } else if (i === 6) {
+    title = 'Daily activity';
+    body = html`<p class="muted">Outside of workouts, how much do you move on a typical day?</p>
+      <div class="col">${Object.entries(ACTIVITY).filter(([, a]) => !a.hidden).map(([k, a]) => html`<${Choice} on=${p.activity === k} title=${a.label} sub=${a.hint} onClick=${() => set({ activity: k })} />`)}</div>`;
+  } else if (i === 7) {
+    title = 'Workouts per week';
+    body = html`<p class="muted">Lifting, cardio and sports all count.</p>
+      <div class="col">${SESSIONS.map((x) => html`<${Choice} on=${p.sessions === x.v} title=${x.label} onClick=${() => set({ sessions: x.v })} />`)}</div>`;
+  } else if (i === 8) {
+    title = 'Training experience';
+    body = html`<div class="section-label" style="margin-top:0">Lifting</div>
+      <div class="col">${LIFT.map(([v, l, sub]) => html`<${Choice} on=${p.liftExp === v} title=${l} sub=${sub} onClick=${() => set({ liftExp: v })} />`)}</div>
+      <div class="section-label">Cardio</div>
+      <div class="col">${CARDIO.map(([v, l, sub]) => html`<${Choice} on=${p.cardioExp === v} title=${l} sub=${sub} onClick=${() => set({ cardioExp: v })} />`)}</div>
+      <p class="small muted mt12">This sets how fast Forge suggests you gain or lose, and your starting training volume.</p>`;
+  } else if (i === 9) {
+    title = 'Body fat, roughly';
+    const opts = BF[p.sex === 'female' ? 'female' : 'male'];
+    body = html`<p class="muted">Optional. A rough guess helps Forge estimate how much energy each pound of change holds. A smart-scale or DEXA reading later replaces it.</p>
+      <div class="col">${opts.map(([v, l, sub]) => html`<${Choice} on=${p.bodyFatPct === v} title=${l} sub=${sub} onClick=${() => set({ bodyFatPct: v })} />`)}
+        <${Choice} on=${p.bodyFatPct == null} title="Not sure" sub="Forge uses a typical value with a wider range" onClick=${() => set({ bodyFatPct: null })} /></div>`;
+  } else if (i === 10) {
+    title = 'A few health questions';
+    const sfa = p.safety || {};
+    const setS = (k) => (v) => set({ safety: { ...sfa, [k]: v } });
+    body = html`<p class="muted">Calorie targets aren't right for everyone. Your answers stay on this phone and only change what Forge suggests.</p>
+      ${p.sex !== 'male' && html`<${Ask} q="Are you pregnant or breastfeeding?" why="Energy needs change quickly, so Forge won't set a deficit." value=${sfa.pregnant} onChange=${setS('pregnant')} />`}
+      <${Ask} q="Have you had an eating disorder?" why="If so, Forge only shows maintenance and suggests working with a clinician." value=${sfa.ed} onChange=${setS('ed')} />
+      <${Ask} q="Do you have a medical condition or take medication that affects your weight or appetite?" why="For example diabetes medication, thyroid conditions or GLP-1 drugs. Forge keeps changes smaller." value=${sfa.medical} onChange=${setS('medical')} />
+      ${sf.maintainOnly && html`<div class="notice small">${SAFETY_TEXT[sf.reasons[0]]}</div>`}`;
+  } else if (i === BASICS) {
+    title = 'What you track';
+    body = html`<p class="muted">Turn on what you want on your Dashboard. Everything is optional and can change later.</p>
+      <${TrackFields} tr=${tr} set=${(x) => setTr({ ...tr, ...x })} />
+      <button class="row-card mt8" onClick=${() => setGuide(true)}>
+        <span class="rc-ic"><${Glyph} name="apple" color="#ff5fb4" /></span>
+        <div class="grow"><div class="rt">Set up Apple Health</div><div class="rs">${isIOS ? 'A one-time Shortcut fills in steps, sleep, heart and watch calories' : 'iPhone only'}</div></div>
+        <span class="chev"><${Icon} name="right" /></span>
+      </button>
+      <${Sheet} open=${guide} onClose=${() => setGuide(false)} title="Apple Health"><${HealthGuide} compact /></${Sheet}>`;
+  } else if (i === BASICS + 1) {
+    title = 'Your starting estimate';
+    const lo = Math.round((pr.mean - 1.28 * pr.sd) / 25) * 25;
+    const hi = Math.round((pr.mean + 1.28 * pr.sd) / 25) * 25;
+    cta = 'Got it';
+    body = html`<div class="card center est-card">
+        <div class="tiny muted">You probably burn about</div>
+        <div class="big-num mt8">${fmt(Math.round(pr.mean / 25) * 25)}<span class="unit">cal/day</span></div>
+        <div class="small muted mt8">Likely ${fmt(lo)}–${fmt(hi)}</div>
+      </div>
+      <p class="muted">That's only a starting point from your size, age and activity. Within 2–3 weeks of logging food and weighing in, Forge replaces it with an estimate from your own data.</p>
+      ${editExp ? html`<${Field} label="Your expenditure, if you know it" hint="From another app that has been tracking you for a while. Leave empty to use the estimate.">
+          <${NumInput} decimal=${false} value=${p.startExpenditure} onChange=${(v) => set({ startExpenditure: v })} suffix="cal/day" /></${Field}>`
+        : html`<button class="link-btn" onClick=${() => setEditExp(true)}>I already know my expenditure</button>`}
+      <details class="card mt12"><summary class="b">How is this calculated?</summary>
+        <p class="small muted mt8" style="margin-bottom:0">Forge estimates your resting burn with the Mifflin–St Jeor equation, then multiplies it by a range for your daily activity and workouts. ${p.sex === 'unspecified' ? 'Without sex, it uses the average of the two equations and a wider range. ' : ''}Formulas like this are often off by 10% or more for a given person, which is why Forge learns from your logs instead of trusting it.</p></details>`;
+  } else if (i < P0) {
+    const gi = i - G0;
+    const real = gi === 0 ? 0 : goalStepAt(goal.type, gi);
+    title = ['What’s your goal?', 'Goal weight', 'How fast?'][real];
+    body = html`<${GoalSteps} draft=${goal} set=${(x) => setGoal((g) => ({ ...g, ...x }))} step=${real} weight=${p.weight} st=${draft} />`;
+    if (real === 1) disabled = (goal.type === 'lose' && goal.goalWeight >= p.weight) || (goal.type === 'gain' && goal.goalWeight <= p.weight);
+  } else if (i < N - 1) {
+    const pi = i - P0 + 1;
+    title = ['', 'Diet style', 'How do you train?', 'Protein', 'Spread across the week'][pi];
+    body = html`<${ProgramSteps} draft=${prog} set=${(x) => setProg((d) => ({ ...d, ...x }))} step=${pi} st=${draft} />`;
+    if (pi === 4) disabled = prog.distribution === 'shift' && !(prog.highDays || []).length;
+  } else {
+    title = 'Your plan is ready';
+    cta = 'Start Using Forge';
+    body = html`<${ProgramReady} draft=${prog} st=${draft} />
+      <div class="card tip"><b>The first two weeks</b><p class="small muted mt4" style="margin-bottom:0">Log everything you eat, even rough guesses, and weigh in most mornings. Your first check-in is in about a week; Forge only changes targets once it has enough data.</p></div>`;
+  }
+  return html`<${Flow} step=${i - 1} steps=${N - 1} onBack=${back} title=${title} cta=${cta} ctaDisabled=${disabled} onNext=${() => (i === N - 1 ? finish() : next())}>
+    ${body}
+  </${Flow}>`;
 }

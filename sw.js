@@ -1,6 +1,6 @@
 // Offline support: app files are cached; food database calls always go to the network.
 // Bump VERSION when you deploy changes so phones pick up the new files.
-const VERSION = 'forge-v5';
+const VERSION = 'forge-v6.1';
 const ASSETS = [
   './',
   './css/app.css',
@@ -10,10 +10,12 @@ const ASSETS = [
   './js/health.js',
   './js/lib.js',
   './js/motivation.js',
+  './js/nutrition/ai.js',
   './js/nutrition/algo.js',
   './js/nutrition/builtin.js',
   './js/nutrition/foods.js',
   './js/store.js',
+  './js/theme.js',
   './js/training/engine.js',
   './js/training/library.js',
   './js/ui/art.js',
@@ -21,14 +23,18 @@ const ASSETS = [
   './js/ui/charts.js',
   './js/ui/checkin.js',
   './js/ui/components.js',
+  './js/ui/dashboard.js',
   './js/ui/exercise.js',
   './js/ui/food.js',
+  './js/ui/foodlog.js',
   './js/ui/help.js',
+  './js/ui/insights.js',
   './js/ui/more.js',
   './js/ui/motivate.js',
   './js/ui/onboarding.js',
   './js/ui/progress.js',
   './js/ui/quick.js',
+  './js/ui/strategy.js',
   './js/ui/today.js',
   './js/ui/train.js',
   './js/ui/workout.js',

@@ -1,12 +1,14 @@
 import {
-  html, useState, today, fmt, fmtDate, fmtCompact, cls, isAndroid, DAY_NAMES,
+  html, useState, useEffect, today, fmt, fmtDate, fmtCompact, cls, isAndroid, DAY_NAMES,
 } from '../lib.js';
 import {
-  update, useStore, exportBackup, importBackup, resetAll, saveNow, savePhoto, deletePhoto,
+  update, useStore, getState, exportBackup, importBackup, resetAll, saveNow, savePhoto, deletePhoto,
 } from '../store.js';
 import {
-  ACTIVITY, retarget, runCheckInIfDue, latestTrend, expenditureSeries,
+  ACTIVITY, SESSIONS, expenditureModel, latestTrend, prior, safety, SAFETY_TEXT, syncTargets, entryTotals, watchKcal, MODEL_VERSION,
 } from '../nutrition/algo.js';
+import { visionModels, suggestedModel } from '../nutrition/ai.js';
+import { PALETTES, MODES, customVars, normHex, inkOn } from '../theme.js';
 import { recipeToFood, scale } from '../nutrition/foods.js';
 import {
   MUSCLES, MUSCLE_ORDER, EXPERIENCE, EQUIPMENT, landmarks,
@@ -16,8 +18,8 @@ import {
   go, toast, parseRoute, useInstallPrompt,
 } from './components.js';
 import { motivation, trainDays, DEFAULT_TRAIN_DAYS, activeMesoOf } from '../motivation.js';
-import { tracking } from '../health.js';
-import { GoalFields, DietFields, TrackFields } from './onboarding.js';
+import { tracking, healthDay } from '../health.js';
+import { TrackFields } from './onboarding.js';
 import { TechniqueRules } from './exercise.js';
 import { HelmetArt } from './art.js';
 import { Help } from './help.js';
@@ -48,58 +50,228 @@ function Avatar({ s, size = 132 }) {
 function You() {
   const s = useStore();
   const m = motivation(s);
+  const install = useInstallPrompt();
   const since = s.createdAt ? `${MONTHS[Number(s.createdAt.slice(5, 7)) - 1]} ${s.createdAt.slice(0, 4)}` : '';
-  const row = (href, glyph, label, sub) => html`<a class="list-row" href=${`#${href}`}>
-    <span class="rc-ic"><${Glyph} name=${glyph} /></span><span class="grow">${label}</span>
-    ${sub && html`<span class="small muted">${sub}</span>`}<span class="chev"><${Icon} name="right" /></span></a>`;
+  const tr = tracking(s);
+  const row = (href, glyph, color, label, sub) => html`<a class="mrow" href=${`#${href}`}>
+    <span class="rc-ic"><${Glyph} name=${glyph} color=${color} /></span><span class="grow">${label}</span>
+    ${sub && html`<span class="small muted ellipsis" style="max-width:42%">${sub}</span>`}<span class="chev"><${Icon} name="right" /></span></a>`;
+  const group = (title, rows) => html`<h2 class="dsec-title">${title}</h2><div class="mgroup">${rows}</div>`;
   return html`<div class="screen">
-    <${TopBar} title="You" profile=${false}
-      right=${html`<button class="gear-btn" onClick=${() => go('/more/settings')} aria-label="Settings"><${Glyph} name="gear" /></button>`} />
+    <${Header} backTo="/dash" title="More" large=${false} />
     <div class="you-head">
-      <${Avatar} s=${s} />
+      <${Avatar} s=${s} size=${96} />
       <a class="you-name" href="#/more/profile" style="display:block;color:inherit">${s.profile.name || 'Add your name'}</a>
-      <div class="you-sub">Forge Member${since ? ` since ${since}` : ''}</div>
+      ${since && html`<div class="you-sub">Forging since ${since}</div>`}
     </div>
     <div class="you-stats">
       <div><div class="sv">${fmt(m.totals.workouts)}</div><div class="sk">Workouts</div></div>
       <div><div class="sv">${fmtCompact(m.totals.volume)}</div><div class="sk">lb lifted</div></div>
-      <div><div class="sv">${fmt(m.totals.daysLogged)}</div><div class="sk">Days</div></div>
+      <div><div class="sv">${fmt(m.totals.daysLogged)}</div><div class="sk">Days logged</div></div>
     </div>
-    <div class="list-rows">
-      ${row('/more/journey', 'journey', 'Journey')}
-      ${row('/more/achievements', 'achievement', 'Achievements', m.totals.questsDone ? `${fmt(m.totals.questsDone)} quests` : '')}
-      ${row('/more/settings', 'gear', 'Settings')}
-      ${row('/more/help', 'help', 'Help & Support')}
-    </div>
-    <p class="tiny faint center" style="margin-top:24px">Everything is stored on this phone only</p>
+    ${group('General', html`
+      ${row('/more/profile', 'person', '#9c88ff', 'Profile & Body', s.profile.name || '')}
+      ${row('/more/appearance', 'sun', 'var(--accent-2)', 'Appearance', `${MODES.find(([v]) => v === (s.settings.theme?.mode || 'dark'))?.[1]} · ${PALETTES.find((x) => x.id === (s.settings.theme?.palette || 'forge'))?.name}`)}
+      ${row('/more/ai', 'burst', '#c9a6ff', 'AI Food Logging', s.settings.aiKey ? 'Connected' : 'Not set up')}
+      ${row('/more/data', 'data', '#7f95ff', 'Food Databases', s.settings.usdaKey ? 'USDA key set' : '')}
+      ${row('/more/help?topic=health', 'heart', '#ff5fb4', 'Apple Health', tr.shortcut ? 'Shortcut set up' : '')}
+      ${install && html`<button class="mrow" onClick=${install}><span class="rc-ic"><${Glyph} name="install" color="#9c88ff" /></span><span class="grow">Install Forge</span><span class="chev"><${Icon} name="right" /></span></button>`}`)}
+    ${group('Features', html`
+      ${row('/dash/customize', 'dashboard', '#5aa9ff', 'Dashboard')}
+      ${row('/more/foodlog', 'foodlog', '#34c68e', 'Food Log')}
+      ${row('/more/strategy', 'strategy', '#9c88ff', 'Strategy & Coaching', s.settings.pauseCoaching ? 'Paused' : '')}
+      ${row('/more/health', 'heart', '#ff6b8b', 'Health Tracking', [tr.water && 'water', tr.sleep && 'sleep', tr.steps && 'steps'].filter(Boolean).join(', '))}
+      ${row('/more/training', 'dumbbell', '#9a7bff', 'Training', EXPERIENCE[s.training.experience]?.label)}
+      ${row('/more/landmarks', 'bars', '#3fc4e8', 'Volume Landmarks', 'MEV · MAV · MRV')}`)}
+    ${group('Library', html`
+      ${row('/more/foods', 'food', '#34c68e', 'My Foods', `${Object.values(s.foods).filter((f) => f.custom).length}`)}
+      ${row('/more/recipes', 'recipe', '#f2c224', 'Recipes', `${Object.keys(s.recipes).length}`)}`)}
+    ${group('Motivation', html`
+      ${row('/more/journey', 'journey', '#ff8a4c', 'Journey')}
+      ${row('/more/achievements', 'achievement', '#f5c451', 'Achievements', m.totals.questsDone ? `${fmt(m.totals.questsDone)} quests` : '')}`)}
+    ${group('Data', html`
+      ${row('/more/backup', 'backup', '#3fc4e8', 'Backup & Restore', s.settings.lastBackup ? `Last ${fmtDate(s.settings.lastBackup)}` : 'Never')}
+      ${row('/more/export', 'data', '#8f8fa3', 'Export as Spreadsheet')}
+      <a class="mrow" href="#/more/reset" style="color:var(--bad)"><span class="rc-ic" style="color:var(--bad)"><${Icon} name="reset" /></span><span class="grow">Reset App</span><span class="chev"><${Icon} name="right" /></span></a>`)}
+    ${group('Support', html`
+      ${row('/more/help', 'help', '#9c88ff', 'Help')}
+      ${row('/more/about', 'bulb', '#f2c224', 'How Forge Works')}`)}
+    <p class="tiny faint center" style="margin-top:24px">Forge v6 · ${MODEL_VERSION} · Everything is stored on this phone only</p>
   </div>`;
 }
 
-function Settings() {
+const MODE_ART = {
+  dark: { bg: '#07070a', bar: '#1c1c25' },
+  light: { bg: '#f2f2f6', bar: '#ffffff' },
+  system: { bg: 'linear-gradient(135deg, #07070a 50%, #f2f2f6 50%)', bar: 'rgba(128,128,140,.45)' },
+};
+
+function Appearance() {
   const s = useStore();
-  const install = useInstallPrompt();
-  const tr = tracking(s);
-  const items = [
-    ['/more/profile', 'person', '#9c88ff', 'Profile', s.profile.name || ''],
-    ['/more/goal', 'target', '#ff8a7a', 'Goal & Targets', s.targets ? `${fmt(s.targets.kcal)} cal` : ''],
-    ['/more/health', 'heart', '#ff5fb4', 'Health Tracking', [tr.water && 'water', tr.sleep && 'sleep', tr.steps && 'steps'].filter(Boolean).join(', ')],
-    ['/more/training', 'dumbbell', '#9a7bff', 'Training', EXPERIENCE[s.training.experience]?.label],
-    ['/more/landmarks', 'bars', '#3fc4e8', 'Volume Landmarks', 'MEV · MAV · MRV'],
-    ['/more/foods', 'food', '#34c68e', 'My Foods', `${Object.values(s.foods).filter((f) => f.custom).length}`],
-    ['/more/recipes', 'recipe', '#f2c224', 'Recipes', `${Object.keys(s.recipes).length}`],
-    ['/more/data', 'data', '#7f95ff', 'Food Databases & Meals', s.settings.usdaKey ? 'USDA key set' : ''],
-    ['/more/backup', 'backup', '#3fc4e8', 'Backup & Restore', s.settings.lastBackup ? `Last ${fmtDate(s.settings.lastBackup)}` : 'Never'],
-  ];
+  const th = { mode: 'dark', palette: 'forge', ...(s.settings.theme || {}) };
+  const set = (patch) => update((st) => { st.settings.theme = { ...th, ...patch }; });
+  const customOn = th.palette === 'custom' && !!th.custom;
+  const pickValue = th.custom || PALETTES.find((x) => x.id === th.palette)?.a || '#5b3cf0';
+  const cv = customVars(pickValue, 'dark');
+  const [hexDraft, setHexDraft] = useState(pickValue);
+  useEffect(() => { if (normHex(hexDraft) !== th.custom && th.custom) setHexDraft(th.custom); }, [th.custom]);
   return html`<div class="screen">
-    <${Header} title="Settings" backTo="" />
-    ${items.map(([href, g, c, label, sub]) => html`<a class="row-card" href=${`#${href}`} style="text-decoration:none">
-      <span class="rc-ic"><${Glyph} name=${g} color=${c} /></span>
-      <div class="grow"><div class="rt">${label}</div>${sub && html`<div class="rs">${sub}</div>`}</div>
-      <span class="chev"><${Icon} name="right" /></span></a>`)}
-    ${install && html`<button class="row-card" onClick=${install}><span class="rc-ic"><${Glyph} name="install" color="#9c88ff" /></span>
-      <div class="grow"><div class="rt">Install Forge</div><div class="rs">Add to your home screen</div></div><span class="chev"><${Icon} name="right" /></span></button>`}
-    <a class="row-card" href="#/more/reset" style="text-decoration:none;color:var(--bad)">
-      <span class="rc-ic" style="color:var(--bad)"><${Icon} name="reset" /></span><div class="grow rt">Reset App</div><span class="chev"><${Icon} name="right" /></span></a>
+    <${Header} backTo="" title="Appearance" />
+    <h2 class="dsec-title" style="margin-top:4px">Mode</h2>
+    <div class="mode-cards">${MODES.map(([v, l]) => {
+      const a = MODE_ART[v];
+      return html`<button class=${cls('mode-card', th.mode === v && 'on')} aria-pressed=${th.mode === v} onClick=${() => set({ mode: v })}>
+        <span class="mc-art" style=${`background:${a.bg};padding:9px;gap:6px;align-content:start`}>
+          <span style=${`background:${a.bar};border-radius:4px;height:11px`}></span>
+          <span style="background:var(--accent);border-radius:4px;height:9px;width:45%"></span>
+          <span style=${`background:${a.bar};border-radius:4px;height:11px;width:75%`}></span>
+        </span>${l}</button>`;
+    })}</div>
+    <h2 class="dsec-title">Color</h2>
+    <div class="card"><div class="pal-grid">${PALETTES.map((p) => {
+      const on = th.palette === p.id;
+      return html`<button class=${cls('pal', on && 'on')} aria-pressed=${on} aria-label=${`${p.name} colors`} onClick=${() => set({ palette: p.id })}>
+        <i style=${`background:linear-gradient(135deg, ${p.b}, ${p.a})`}>${on && html`<span style=${`color:${inkOn(p.a, p.b)};display:flex`}><${Icon} name="check" /></span>`}</i>${p.name}</button>`;
+    })}
+      <label class=${cls('pal', customOn && 'on')}>
+        <i style=${`background:${th.custom ? `linear-gradient(135deg, ${cv['--accent-2']}, ${cv['--accent']})` : 'conic-gradient(from 90deg, #ff5f5f, #ffd23f, #4fd6a4, #4fa3ff, #b06cff, #ff5f9e, #ff5f5f)'}`}>
+          ${customOn && html`<span style=${`color:${cv['--accent-ink']};display:flex`}><${Icon} name="check" /></span>`}
+          <input type="color" class="pal-input" aria-label="Pick a custom color" value=${pickValue}
+            onInput=${(e) => set({ palette: 'custom', custom: e.target.value })} />
+        </i>Custom</label>
+    </div>
+    ${customOn && html`<div class="row mt16" style="gap:10px;align-items:center">
+      <span class="small muted grow">Your color</span>
+      <input class="input inline num" style="width:130px;text-transform:uppercase" maxlength="7" value=${hexDraft} aria-label="Custom color hex code"
+        autocapitalize="characters" spellcheck="false"
+        onInput=${(e) => { setHexDraft(e.target.value); const h = normHex(e.target.value); if (h) set({ palette: 'custom', custom: h }); }} />
+    </div>`}
+    </div>
+    <h2 class="dsec-title">Preview</h2>
+    <div class="card">
+      <div class="row between"><div><div class="b">Weekly check-in</div><div class="small muted mt4">Your targets are on track.</div></div><span class="chip on">On track</span></div>
+      <div class="ms-bar mt12" style="height:8px"><i style="width:62%;background:var(--accent)"></i></div>
+      <div class="row mt16"><button class="btn primary grow">Primary</button><button class="btn grow">Secondary</button></div>
+    </div>
+    <p class="footnote">Custom uses the color you pick for buttons, tabs and highlights, and Forge works out matching lighter and darker shades. Protein, fat and carb colors stay the same in every theme so they're always easy to recognize. On iPhone, the clock and battery at the top switch to match after you close and reopen Forge.</p>
+  </div>`;
+}
+
+function AiSettings() {
+  const s = useStore();
+  const [key, setKey] = useState(s.settings.aiKey || '');
+  const [models, setModels] = useState(null);
+  const [err, setErr] = useState(null);
+  const load = async () => {
+    setErr(null);
+    try {
+      const list = await visionModels();
+      setModels(list);
+      if (!getState().settings.aiModel) {
+        const sug = await suggestedModel();
+        if (sug) update((st) => { st.settings.aiModel = sug; });
+      }
+    } catch (e) { setErr(e.message); }
+  };
+  useEffect(() => { load(); }, []);
+  const save = () => { update((st) => { st.settings.aiKey = key.trim(); }); toast(key.trim() ? 'Key saved on this phone' : 'Key removed'); };
+  return html`<div class="screen">
+    <${Header} backTo="" title="AI Food Logging" sub="Describe a meal, snap a photo, or read a nutrition label. Runs on your own OpenRouter account." />
+    <div class="card">
+      <h3>OpenRouter key</h3>
+      <ol class="how small"><li>Sign in at <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">openrouter.ai</a> and add a few dollars of credit.</li>
+        <li>Create a key (setting a credit limit on it is a good idea) and copy it.</li><li>Paste it here and tap Save.</li></ol>
+      <${Field} label="Key"><input class="input" type="password" value=${key} autocomplete="off" autocapitalize="off" spellcheck="false"
+        onInput=${(e) => setKey(e.target.value)} placeholder="sk-or-…" aria-label="OpenRouter key" /></${Field}>
+      <div class="row"><button class="btn primary grow" onClick=${save}>Save</button>
+        ${s.settings.aiKey && html`<button class="btn danger" onClick=${() => { setKey(''); update((st) => { st.settings.aiKey = ''; }); toast('Key removed'); }}>Remove</button>`}</div>
+      <p class="tiny muted mt8">Stored only in Forge on this phone and never included in backups, so you'll paste it again after a restore.</p>
+    </div>
+    <div class="card">
+      <h3>Model</h3>
+      <p class="small muted mt8">Any model that can see images works. Forge picks a fast, inexpensive one by default; most cost well under a cent per meal.</p>
+      ${err && html`<div class="notice warn small">${err} <button class="link-btn" onClick=${load}>Try again</button></div>`}
+      ${models ? html`<select class="input" aria-label="Model" value=${s.settings.aiModel || ''} onChange=${(e) => update((st) => { st.settings.aiModel = e.target.value; })}>
+          ${!s.settings.aiModel && html`<option value="">Automatic</option>`}
+          ${models.slice(0, 80).map((m) => html`<option value=${m.id}>${m.name}</option>`)}
+        </select>` : !err && html`<div class="small muted">Loading models…</div>`}
+    </div>
+    <div class="card small muted">
+      <b class="text">What gets sent</b>
+      <p class="mt8" style="margin-bottom:0">Only the description or photo you choose to analyze goes to OpenRouter and the model's provider. Your logs, weight and profile never leave the phone. Results are estimates: Forge marks them as AI so you can review them, and treats days built mostly from estimates as a little less certain.</p>
+    </div>
+  </div>`;
+}
+
+function FoodLogSettings() {
+  const s = useStore();
+  return html`<div class="screen">
+    <${Header} backTo="" title="Food Log" />
+    <div class="card list-card">
+      <label class="info-row"><div class="grow"><div class="il">Timeline starts at</div><div class="is">Earlier hours still show when they have food</div></div>
+        <select class="input inline" value=${s.settings.dayStart ?? 6} onChange=${(e) => update((st) => { st.settings.dayStart = Number(e.target.value); })}>
+          ${[0, 4, 5, 6, 7, 8, 9].map((h) => html`<option value=${h}>${new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' })}</option>`)}</select></label>
+    </div>
+    <p class="footnote">When you know a day is missing something, mark it Incomplete from the ⋯ menu on the Food Log. Forge leaves those days out instead of reading them as low-calorie days.</p>
+  </div>`;
+}
+
+function StrategySettings() {
+  const s = useStore();
+  return html`<div class="screen">
+    <${Header} backTo="" title="Strategy & Coaching" />
+    <div class="card list-card">
+      <div class="info-row"><div class="grow"><div class="il">Pause coaching</div><div class="is">For holidays, illness or a break. Targets stay put and check-ins wait.</div></div>
+        <${Toggle} checked=${s.settings.pauseCoaching} onChange=${(v) => update((st) => { st.settings.pauseCoaching = v; })} label="Pause coaching" /></div>
+      <div class="info-row"><div class="grow"><div class="il">Hide calorie numbers</div><div class="is">Show protein, fat and carbs only. Forge works the same in the background.</div></div>
+        <${Toggle} checked=${s.settings.hideCalories} onChange=${(v) => update((st) => { st.settings.hideCalories = v; })} label="Hide calorie numbers" /></div>
+      <label class="info-row"><div class="grow"><div class="il">Check-in day</div></div>
+        <select class="input inline" value=${s.goal.checkInDay} onChange=${(e) => update((st) => { st.goal.checkInDay = Number(e.target.value); })}>
+          ${[1, 2, 3, 4, 5, 6, 0].map((d) => html`<option value=${d}>${DAY_NAMES[d]}</option>`)}</select></label>
+    </div>
+    <a class="btn block" href="#/strategy">Open Strategy</a>
+    <p class="footnote">Tracking should help, not stress you out. If logging or the numbers start to feel bad, pausing or hiding calories is a good call, and so is talking to someone you trust.</p>
+  </div>`;
+}
+
+function ExportData() {
+  const s = useStore();
+  const dl = (name, rows) => {
+    const csv = rows.map((r) => r.map((v) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v)).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const file = new File([blob], name, { type: 'text/csv' });
+    if (navigator.canShare?.({ files: [file] })) { navigator.share({ files: [file], title: name }).catch(() => {}); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
+  const daily = () => {
+    const exp = Object.fromEntries(expenditureModel(s).series.map((x) => [x.date, x]));
+    const days = [...new Set([...Object.keys(s.foodLog), ...Object.keys(s.weights), ...Object.keys(s.health?.days || {})])].sort();
+    const rows = [['date', 'weight_lb', 'calories', 'protein_g', 'fat_g', 'carbs_g', 'day_status', 'expenditure', 'steps', 'watch_calories', 'sleep_h']];
+    for (const d of days) {
+      const t = entryTotals(s.foodLog[d]);
+      const h = healthDay(s, d);
+      rows.push([d, s.weights[d], Math.round(t.kcal) || '', Math.round(t.protein) || '', Math.round(t.fat) || '', Math.round(t.carbs) || '', s.dayStatus[d] || '', exp[d] ? Math.round(exp[d].tdee) : '', h.steps, watchKcal(h), h.sleep]);
+    }
+    dl(`forge-daily-${today()}.csv`, rows);
+  };
+  const foods = () => {
+    const hm = (t) => `${String(Math.floor((t ?? 0) / 60)).padStart(2, '0')}:${String((t ?? 0) % 60).padStart(2, '0')}`;
+    const rows = [['date', 'time', 'food', 'amount', 'grams', 'calories', 'protein_g', 'fat_g', 'carbs_g', 'source']];
+    for (const d of Object.keys(s.foodLog).sort()) {
+      for (const e of s.foodLog[d]) {
+        rows.push([d, hm(e.time), e.name, e.quick ? 'quick add' : e.servingLabel ? `${e.qty} × ${e.servingLabel}` : '', Math.round(e.grams || 0), Math.round(e.n.kcal), Math.round(e.n.protein), Math.round(e.n.fat), Math.round(e.n.carbs), e.source === 'ai' ? 'AI' : e.quick ? 'quick' : 'food']);
+      }
+    }
+    dl(`forge-food-${today()}.csv`, rows);
+  };
+  return html`<div class="screen">
+    <${Header} backTo="" title="Export" sub="Spreadsheet files (CSV) for Numbers, Excel or Google Sheets. For a full copy you can restore, use Backup instead." />
+    <button class="row-card" onClick=${daily}><span class="rc-ic"><${Glyph} name="bars" color="#5aa9ff" /></span><div class="grow"><div class="rt">Daily summary</div><div class="rs">Weight, intake, expenditure, steps, watch calories</div></div><span class="chev"><${Icon} name="right" /></span></button>
+    <button class="row-card" onClick=${foods}><span class="rc-ic"><${Glyph} name="foodlog" color="#34c68e" /></span><div class="grow"><div class="rt">Every food entry</div><div class="rs">Date, time, amount and macros</div></div><span class="chev"><${Icon} name="right" /></span></button>
   </div>`;
 }
 
@@ -118,57 +290,53 @@ function HealthSettings() {
       <span class="rc-ic"><${Glyph} name="heart" color="#ff5fb4" /></span>
       <div class="grow"><div class="rt">Apple Health Shortcut</div><div class="rs">${tr.shortcut ? 'Set up' : 'Fill in your check-in with one paste'}</div></div>
       <span class="chev"><${Icon} name="right" /></span></a>
-    <p class="footnote">Health numbers feed your recovery signal, quests and Ghost Mode. They never change your calorie target: Forge measures what you actually burn from your weight trend and food logs, which is more accurate than watch estimates.</p>
+    <p class="footnote">Health numbers feed your Dashboard, recovery signal, quests and Ghost Mode. Apple Watch calories are only compared with your own normal: a sustained change can nudge today's expenditure a little (150 cal at most), but they're never added to your targets. Your weight trend and food logs stay in charge.</p>
   </div>`;
 }
 
 function Goal() {
-  const s = useStore();
-  const setGoal = (patch) => update((st) => { Object.assign(st.goal, patch); retarget(st); });
-  const t = s.targets;
-  return html`<div class="screen">
-    <${Header} backTo="" title="Goal & Targets" />
-    ${t && html`<div class="card outline">
-      <div class="overline">Daily targets · set ${fmtDate(t.date)}</div>
-      <div class="big-num mt8">${fmt(t.kcal)}<span class="unit">cal</span></div>
-      <div class="macro-row mt16">
-        <div class="macro"><div class="label"><i class="dot" style="background:var(--protein)"></i>Protein</div><div class="val">${t.protein}<small> g</small></div></div>
-        <div class="macro"><div class="label"><i class="dot" style="background:var(--carbs)"></i>Carbs</div><div class="val">${t.carbs}<small> g</small></div></div>
-        <div class="macro"><div class="label"><i class="dot" style="background:var(--fat)"></i>Fat</div><div class="val">${t.fat}<small> g</small></div></div>
-      </div>
-      <div class="small muted mt16">Expenditure ${fmt(t.expenditure)} · planned change ${t.weeklyLb >= 0 ? '+' : ''}${fmt(t.weeklyLb, 2)} lb/wk · fiber ≥ ${t.fiber} g</div>
-      <button class="btn small mt12" onClick=${() => { update((st) => runCheckInIfDue(st, { force: true })); toast('Targets recalculated'); }}>Recalculate now</button>
-    </div>`}
-    <${GoalFields} goal=${s.goal} weight=${latestTrend(s)} set=${setGoal} />
-    <${DietFields} goal=${s.goal} set=${setGoal} />
-    <p class="tiny muted">Changes apply right away. Your weekly check-in keeps adjusting them to your measured expenditure.</p>
-  </div>`;
+  useEffect(() => { go('/strategy'); }, []);
+  return null;
 }
 
 const YEAR = new Date().getFullYear();
 function Profile() {
   const s = useStore();
   const p = s.profile;
-  const set = (patch) => update((st) => { Object.assign(st.profile, patch); });
-  const heights = Array.from({ length: 43 }, (_, i) => 48 + i).map((v) => [v, `${v} in (${Math.floor(v / 12)}′${v % 12}″)`]);
-  if (!heights.some(([v]) => v === p.heightIn)) heights.push([p.heightIn, `${p.heightIn} in`]);
+  const set = (patch) => update((st) => { Object.assign(st.profile, patch); syncTargets(st); });
+  const sf = p.safety || {};
+  const setSafety = (k, v) => set({ safety: { ...sf, [k]: v } });
+  const heights = Array.from({ length: 43 }, (_, i) => 48 + i).map((v) => [v, `${Math.floor(v / 12)}′ ${v % 12}″ (${Math.round(v * 2.54)} cm)`]);
+  if (!heights.some(([v]) => v === Math.round(p.heightIn))) heights.push([Math.round(p.heightIn), `${Math.round(p.heightIn)} in`]);
+  const w = latestTrend(s) || p.startWeight || 170;
+  const pr = prior(s, w);
+  const yn = [['no', 'No'], ['yes', 'Yes'], ['skip', 'Not saying']];
+  const scr = safety(s);
   return html`<div class="screen">
-    <${Header} backTo="" title="Profile" />
-    <div class="center mb16"><${Avatar} s=${s} size=${104} />
+    <${Header} backTo="" title="Profile & Body" />
+    <div class="center mb16"><${Avatar} s=${s} size=${96} />
       ${p.avatar && html`<button class="link-btn mt8" onClick=${() => { const id = p.avatar; update((st) => { st.profile.avatar = null; }); deletePhoto(id); }}>Remove photo</button>`}</div>
-    <${Field} label="Name" hint="Shown on your You page. Stays on this phone.">
+    <${Field} label="Name" hint="Stays on this phone.">
       <input class="input" value=${p.name || ''} placeholder="Your name" autocomplete="given-name" enterkeyhint="done"
         onChange=${(e) => set({ name: e.target.value.trim().slice(0, 40) })} /></${Field}>
-    <${Field} label="Sex" hint="Only used for the starting metabolic formula."><${Seg} options=${[['male', 'Male'], ['female', 'Female']]} value=${p.sex} onChange=${(v) => set({ sex: v })} /></${Field}>
-    <${Field} label="Birth Year"><${Picker} right value=${p.birthYear} ariaLabel="Birth year" onChange=${(v) => set({ birthYear: Number(v) })}
-      options=${Array.from({ length: YEAR - 13 - 1930 + 1 }, (_, i) => YEAR - 13 - i).map((y) => [y, String(y)])} /></${Field}>
-    <${Field} label="Height"><${Picker} right value=${p.heightIn} ariaLabel="Height" display=${html`${p.heightIn}<small>in</small>`} onChange=${(v) => set({ heightIn: Number(v) })} options=${heights} /></${Field}>
-    <${Field} label="Activity" hint="Starting estimate only. Your logged data takes over within a few weeks.">
-      <${Picker} value=${p.activity} ariaLabel="Activity" onChange=${(v) => set({ activity: v })}
-        options=${Object.entries(ACTIVITY).map(([k, a]) => [k, `${a.label} · ${a.hint}`])} display=${ACTIVITY[p.activity]?.label} /></${Field}>
-    <${Field} label="Starting Expenditure Override" opt="Optional" hint="Seeds the algorithm (for example your last MacroFactor number). After a few weeks your own data dominates.">
-      <${NumInput} decimal=${false} value=${p.startExpenditure} onChange=${(v) => set({ startExpenditure: v })} suffix="cal/day" />
-    </${Field}>
+    <${Field} label="Sex" hint="Only used for the starting estimate."><${Seg} options=${[['male', 'Male'], ['female', 'Female'], ['unspecified', 'Not set']]} value=${p.sex} onChange=${(v) => set({ sex: v })} /></${Field}>
+    <${Field} label="Birthday"><input class="input" type="date" value=${p.birthDate || `${p.birthYear || 1995}-01-01`} onChange=${(e) => e.target.value && set({ birthDate: e.target.value, birthYear: Number(e.target.value.slice(0, 4)) })} /></${Field}>
+    <${Field} label="Height"><${Picker} right value=${Math.round(p.heightIn)} ariaLabel="Height" onChange=${(v) => set({ heightIn: Number(v) })} options=${heights} /></${Field}>
+    <${Field} label="Daily activity"><${Picker} value=${p.activity} ariaLabel="Activity" onChange=${(v) => set({ activity: v })}
+      options=${Object.entries(ACTIVITY).map(([k, a]) => [k, `${a.label} · ${a.hint}`])} display=${ACTIVITY[p.activity]?.label} /></${Field}>
+    <${Field} label="Workouts per week"><${Picker} value=${p.sessions ?? 5} ariaLabel="Workouts per week" onChange=${(v) => set({ sessions: Number(v) })} options=${SESSIONS.map((x) => [x.v, x.label])} /></${Field}>
+    <${Field} label="Lifting experience"><${Picker} value=${p.liftExp || 'intermediate'} ariaLabel="Lifting experience" onChange=${(v) => set({ liftExp: v })}
+      options=${[['none', 'Never lifted'], ['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']]} /></${Field}>
+    <${Field} label="Body fat estimate" opt="Optional" hint="A measurement on the Body Fat screen replaces this."><${NumInput} value=${p.bodyFatPct} onChange=${(v) => set({ bodyFatPct: v })} suffix="%" /></${Field}>
+    <${Field} label="Known expenditure" opt="Optional" hint=${`Your profile suggests about ${fmt(Math.round(pr.mean / 25) * 25)} cal. After a few weeks your own data takes over either way.`}>
+      <${NumInput} decimal=${false} value=${p.startExpenditure} onChange=${(v) => set({ startExpenditure: v, startWeight: p.startWeight || w })} suffix="cal/day" /></${Field}>
+    <h2 class="dsec-title">Health questions</h2>
+    <div class="card">
+      ${[['pregnant', 'Pregnant or breastfeeding'], ['ed', 'History of an eating disorder'], ['medical', 'A condition or medication that affects weight']].map(([k, l]) => html`<div class="field"><label>${l}</label>
+        <${Seg} small value=${sf[k] || 'skip'} onChange=${(v) => setSafety(k, v)} options=${yn} /></div>`)}
+      ${scr.reasons.length > 0 && html`<div class="notice small">${SAFETY_TEXT[scr.reasons[0]]}</div>`}
+      ${!scr.reasons.length && scr.medical && html`<div class="notice small">${SAFETY_TEXT.medical}</div>`}
+    </div>
   </div>`;
 }
 
@@ -294,9 +462,6 @@ function DataSettings() {
       <button class="btn primary" onClick=${() => { update((st) => { st.settings.usdaKey = key; }); toast('Saved'); }}>Save key</button>
     </div>
     <div class="card"><h3>Open Food Facts</h3><p class="small muted mt8">Branded products and barcodes come from Open Food Facts, a free community database. No key needed. Community data can have errors: check the label for foods you eat often, and save a custom food if it's wrong.</p></div>
-    <div class="section-label">Meal names</div>
-    <div class="card">${s.settings.mealNames.map((m, i) => html`<${Field} label=${`Meal ${i + 1}`}>
-      <input class="input" value=${m} onChange=${(e) => update((st) => { st.settings.mealNames[i] = e.target.value || `Meal ${i + 1}`; })} /></${Field}>`)}</div>
   </div>`;
 }
 
@@ -335,7 +500,7 @@ function Backup() {
     try {
       await importBackup(await f.text());
       toast('Backup restored');
-      go('/today');
+      go('/dash');
     } catch (err) { toast(err.message); }
   };
   return html`<div class="screen">
@@ -399,28 +564,30 @@ function ResetApp() {
 
 function About() {
   const s = useStore();
-  const exp = expenditureSeries(s);
+  const pr = expenditureModel(s).prior;
+  const pm = pr?.mean ?? pr;
   return html`<div class="screen">
     <${Header} backTo="" title="How Forge Works" />
     <div class="card small">
-      <h3>Expenditure (the MacroFactor-style part)</h3>
-      <p class="mt8">Your body follows energy balance: if you eat more than you burn, weight trends up; less, it trends down. Each day the app looks at the last 3 weeks: your average intake on fully logged days, and the slope of your weigh-ins (a straight-line fit, which ignores day-to-day water swings). One pound of tissue is about 3,500 kcal, so:</p>
-      <p class="center"><b>expenditure ≈ average intake − (weekly weight change × 3,500 ÷ 7)</b></p>
-      <p>That raw number is blended with the previous estimate according to how much data you have (more logged days and weigh-ins = more trust) and is limited to small daily moves, so one salty dinner can't swing it. It starts from ${s.profile.startExpenditure ? 'the expenditure you entered' : 'a formula estimate (Mifflin-St Jeor × activity)'} of ${fmt(exp.prior)} kcal.</p>
-      <h3 class="mt12">Weekly check-in</h3>
-      <p class="mt8">On your check-in day the app sets calories to your current expenditure plus or minus the energy needed for your goal rate (rate × body weight × 3,500 ÷ 7). Protein is set per pound of trend weight; fat by diet style with a floor of 0.3 g/lb; carbs fill the rest. Calories never go below ${s.profile.sex === 'female' ? '1,200' : '1,500'}.</p>
-      <h3 class="mt12">Tips</h3>
-      <ul class="plain"><li>Incomplete logging day? Mark it Incomplete in the diary so it doesn't skew the estimate.</li>
-        <li>Weigh daily if you can; the more weigh-ins, the faster it learns.</li>
-        <li>Apple Watch and active-calorie numbers aren't used: watch estimates are often off by 20% or more, and your scale already measures the result.</li></ul>
+      <h3>The loop</h3>
+      <p class="mt8">Collect your logs → check them → estimate your weight trend → infer your expenditure → set targets → review progress weekly → adjust carefully. Every number comes with a range and a confidence level, and nothing changes without a reason Forge can explain.</p>
+      <h3 class="mt12">Weight trend</h3>
+      <p class="mt8">A statistical model separates slow tissue change from day-to-day water swings. Odd weigh-ins, and days you tag (travel, illness, a salty meal), count for less.</p>
+      <h3 class="mt12">Expenditure</h3>
+      <p class="mt8">It starts from your profile (Mifflin–St Jeor × an activity range${pm ? `, about ${fmt(Math.round(pm / 25) * 25)} cal for you` : ''}) and moves toward what your data shows: average intake on complete days, minus the energy in your trend change. The energy per pound depends on your body fat (often 2,500–3,300 cal rather than a flat 3,500). Missing days are skipped, never counted as zero.</p>
+      <h3 class="mt12">Targets and check-ins</h3>
+      <p class="mt8">Target = expenditure ± what your goal rate needs, with a calorie floor and a 25% cap on deficits. Each week Forge asks, in order: enough data? already inside your goal range? changed in the last two weeks? complete logs? did intake match the plan? unusual week? training or recovery suffering? Only then does it make a small change (100–150 cal at most).</p>
+      <h3 class="mt12">Macros</h3>
+      <p class="mt8">Protein first (0.7–1.0 g per lb), then fat (20–35% with a healthy minimum), and carbs get the rest. Rounded to 5 g.</p>
+      <h3 class="mt12">Wearables</h3>
+      <p class="mt8">Watch calories and steps are compared with your own normal. A sustained change can nudge today's estimate a little; they never override your logs and scale.</p>
     </div>
     <div class="card small">
       <h3>Training (RP-style)</h3>
-      <p class="mt8">Mesocycles of 4–6 hard weeks plus a deload. Effort climbs from 3 reps in reserve to about 0. Each muscle starts near its minimum effective volume, and sets are added when you recover well (low soreness, manageable workload, reps holding up) and removed when you don't, without exceeding its maximum recoverable volume. Weights go up when you beat your rep range at the target effort and down when you fall short.</p>
-      <p>Exercise choices favor high stimulus-to-fatigue movements, deep stretches, and the regions of each muscle you asked to emphasize.</p>
+      <p class="mt8">Mesocycles of 4–6 hard weeks plus a deload. Effort climbs from 3 reps in reserve to about 0. Each muscle starts near its minimum effective volume; sets are added when you recover well and removed when you don't, without passing its maximum recoverable volume. Weights go up when you beat your rep range at the target effort and down when you fall short.</p>
       <h3 class="mt12">Technique rules</h3><${TechniqueRules} />
     </div>
-    <p class="tiny muted">Inspired by principles taught by Dr. Mike Israetel and Renaissance Periodization, and by the energy-balance approach MacroFactor popularized. Not affiliated with either. Not medical advice: talk to a doctor before big diet changes, especially with a medical condition.</p>
+    <p class="tiny muted">Training principles inspired by Dr. Mike Israetel and Renaissance Periodization; not affiliated. Forge is not medical advice. Talk to a doctor before big diet changes, especially with a medical condition.</p>
   </div>`;
 }
 
@@ -428,8 +595,9 @@ export function More() {
   const { path } = parseRoute();
   const page = path.split('/')[2];
   const pages = {
-    settings: Settings, health: HealthSettings, help: Help, goal: Goal, profile: Profile, training: TrainingSettings,
+    settings: You, health: HealthSettings, help: Help, goal: Goal, profile: Profile, training: TrainingSettings,
     landmarks: Landmarks, foods: MyFoods, recipes: Recipes, data: DataSettings, backup: Backup, about: About, reset: ResetApp,
+    ai: AiSettings, foodlog: FoodLogSettings, strategy: StrategySettings, export: ExportData, appearance: Appearance,
   };
   const P = pages[page] || You;
   return html`<${P} />`;

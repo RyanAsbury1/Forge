@@ -75,8 +75,9 @@ export function HealthGuide({ compact }) {
       <li>Open <b>Shortcuts</b>, tap <b>+</b>, and name it <b>Forge Health</b>.</li>
       <li>Add <b>Find Health Samples</b>: Type <b>Steps</b>, Start Date <b>is yesterday</b>. Then add <b>Calculate Statistics</b> → <b>Sum</b>.</li>
       <li>Add <b>Find Health Samples</b>: Type <b>Resting Heart Rate</b>, sorted by Start Date, <b>Latest First</b>, Limit <b>1</b>. Repeat for <b>Heart Rate Variability</b>${compact ? '' : ', and optionally Body Fat Percentage, VO₂ Max and Weight'}.</li>
+      <li>For Apple Watch calories: <b>Find Health Samples</b> Type <b>Active Energy</b>, Start Date <b>is yesterday</b>, then <b>Calculate Statistics</b> → <b>Sum</b>. Repeat for <b>Resting Energy</b>. Forge only compares these with your own normal; they never get added to your targets.</li>
       <li>Optional, sleep: <b>Find Health Samples</b> Type <b>Sleep Analysis</b> in the last 1 day, then <b>Calculate Statistics</b> → <b>Sum</b> of the duration. Sleep is the fiddly one; if it won't total, skip it and type sleep yourself.</li>
-      <li>Add a <b>Text</b> action and type: <code>forge steps= sleep= rhr= hrv=</code>, putting each result's variable right after its <code>=</code>.</li>
+      <li>Add a <b>Text</b> action and type: <code>forge steps= active= restingenergy= sleep= rhr= hrv=</code>, putting each result's variable right after its <code>=</code>.</li>
       <li>Add <b>Copy to Clipboard</b> at the end.</li>
     </ol>
     <h3>Use it each morning</h3>

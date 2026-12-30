@@ -2,16 +2,23 @@ import {
   html, render, useState, isAndroid, isIOS,
 } from './lib.js';
 import { initStore, useStore, update } from './store.js';
+import { applyTheme } from './theme.js';
 import { useRoute, Dock } from './ui/components.js';
 import { runCheckInIfDue } from './nutrition/algo.js';
 import { ensurePinned } from './motivation.js';
 import { QuickActions } from './ui/quick.js';
 import { SheetHost } from './ui/checkin.js';
 import { Onboarding } from './ui/onboarding.js';
-import { Today } from './ui/today.js';
+import { Dashboard, CustomizeDashboard } from './ui/dashboard.js';
 import {
-  FoodDiary, AddFood, CustomFood, RecipeEditor,
-} from './ui/food.js';
+  WeightTrend, Expenditure, GoalProgress, Habit, Metric, BodyFat, NutritionOverview,
+} from './ui/insights.js';
+import { FoodLog, Logger } from './ui/foodlog.js';
+import { CustomFood, RecipeEditor } from './ui/food.js';
+import {
+  Strategy, GoalFlow, ProgramFlow, ManualProgram, CheckIn,
+} from './ui/strategy.js';
+import { go } from './ui/components.js';
 import { Train, EditRoutine } from './ui/train.js';
 import { Builder } from './ui/builder.js';
 import { Workout } from './ui/workout.js';
@@ -24,10 +31,17 @@ import {
 const ROUTES = [
   ['/today/quests', Quests], ['/today/ghost', GhostMode], ['/today/coach', CoachNotes],
   ['/more/journey', Journey], ['/more/achievements', Achievements],
-  ['/food/add', AddFood], ['/food/custom', CustomFood], ['/food/recipe', RecipeEditor], ['/food', FoodDiary],
+  ['/dash/customize', CustomizeDashboard], ['/dash/weight', WeightTrend], ['/dash/expenditure', Expenditure],
+  ['/dash/goal', GoalProgress], ['/dash/habit', Habit], ['/dash/metric', Metric], ['/dash/bodyfat', BodyFat],
+  ['/dash/nutrition', NutritionOverview], ['/dash', Dashboard],
+  ['/log', Logger], ['/food/custom', CustomFood], ['/food/recipe', RecipeEditor], ['/food', FoodLog],
+  ['/strategy/goal', GoalFlow], ['/strategy/program', ProgramFlow], ['/strategy/manual', ManualProgram],
+  ['/strategy/checkin', CheckIn], ['/strategy', Strategy],
   ['/train/build', Builder], ['/train/workout', Workout], ['/train/edit', EditRoutine], ['/train', Train],
-  ['/progress', Progress], ['/more', More], ['/today', Today],
+  ['/progress', Progress], ['/more', More],
 ];
+// Old links (v5 bookmarks, quest actions) land on their new homes.
+const REDIRECTS = { '/today': '/dash', '/food/add': '/log' };
 
 document.documentElement.classList.toggle('android', isAndroid);
 document.documentElement.classList.toggle('ios', isIOS);
@@ -37,9 +51,13 @@ function App() {
   const { path } = useRoute();
   const [quick, setQuick] = useState(false);
   if (!state.onboarded) return html`<${Onboarding} />`;
-  const Screen = ROUTES.find(([p]) => path.startsWith(p))?.[1] || Today;
-  // The workout screen is full-screen (no tab bar) so the rest timer sits at the bottom.
-  document.body.classList.toggle('no-dock', path.startsWith('/train/workout'));
+  if (REDIRECTS[path]) { setTimeout(() => go(REDIRECTS[path] + location.hash.slice(1 + path.length)), 0); return null; }
+  const Screen = ROUTES.find(([p]) => path.startsWith(p))?.[1] || Dashboard;
+  // Full-screen flows (workout, logger, goal and program setup) hide the tab bar.
+  const full = ['/train/workout', '/log', '/strategy/goal', '/strategy/program'].some((p) => path.startsWith(p));
+  document.body.classList.toggle('no-dock', full);
+  document.body.classList.toggle('hide-kcal', !!state.settings.hideCalories);
+  applyTheme(state.settings.theme);
   return html`<div class="app">
     <${Screen} key=${path} />
     <${Dock} path=${path} onPlus=${() => setQuick(true)} />

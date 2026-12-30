@@ -62,6 +62,8 @@ export function CheckInSheet({ open, onClose, date: d0 }) {
     steps: healthDay(s, stepsDate).steps ?? null,
     bodyFat: s.health?.bodyFat?.[date] ?? null,
     vo2: s.health?.vo2?.[date] ?? null,
+    activeKcal: healthDay(s, addDays(date, -1)).activeKcal ?? null,
+    restingKcal: healthDay(s, addDays(date, -1)).restingKcal ?? null,
   }));
   const [pasteBox, setPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
@@ -96,6 +98,8 @@ export function CheckInSheet({ open, onClose, date: d0 }) {
       if (v.steps != null || healthDay(st, stepsDate).steps != null) setDay(st, stepsDate, { steps: v.steps });
       if (on(st, 'bodyFat')) setDated(st, 'bodyFat', date, v.bodyFat);
       if (on(st, 'vo2')) setDated(st, 'vo2', date, v.vo2);
+      // Apple Watch energy is a full day's total, so it belongs to yesterday.
+      if (on(st, 'watchKcal')) setDay(st, addDays(date, -1), { activeKcal: v.activeKcal, restingKcal: v.restingKcal, totalKcal: null });
     });
     toast('Check-in saved');
     onClose();
@@ -106,7 +110,7 @@ export function CheckInSheet({ open, onClose, date: d0 }) {
     <button class="btn block mb16" onClick=${paste}><${Glyph} name="apple" />Paste from Apple Health</button>
     ${pasteBox && html`<div class="card inner mb16">
       <div class="small muted mb8">Paste the text your Forge Shortcut copied:</div>
-      <textarea class="input" rows="3" value=${pasteText} onInput=${(e) => setPasteText(e.target.value)} placeholder="steps=8123 sleep=7.4 rhr=56 hrv=48"></textarea>
+      <textarea class="input" rows="3" value=${pasteText} onInput=${(e) => setPasteText(e.target.value)} placeholder="steps=8123 sleep=7.4 rhr=56 hrv=48 active=640 restingenergy=1780"></textarea>
       <div class="row mt8"><button class="btn small" onClick=${() => go('/more/help?topic=health')}>Set up the Shortcut</button>
         <button class="btn small primary grow" onClick=${() => { if (applyParsed(pasteText)) setPasteBox(false); }}>Fill in</button></div>
     </div>`}
@@ -114,7 +118,7 @@ export function CheckInSheet({ open, onClose, date: d0 }) {
       <${Row} glyph="weigh" color="#9c88ff" label="Weight"><${NumInput} value=${v.weight} onChange=${set('weight')} suffix="lb" /></${Row}>
       <${Row} glyph="moon" color="#7d8cff" label="Sleep"><${NumInput} value=${v.sleep} onChange=${set('sleep')} suffix="h" /></${Row}>
     </div>
-    <${Row} glyph="bolt" color="#f2c224" label="Energy">
+    <${Row} glyph="burst" color="#f2c224" label="Energy">
       <div class="energy-row" role="radiogroup" aria-label="Energy, 1 to 5">
         ${[1, 2, 3, 4, 5].map((n) => html`<button role="radio" aria-checked=${v.energy === n} class=${cls(v.energy === n && 'on')}
           onClick=${() => set('energy')(v.energy === n ? null : n)}>${n}</button>`)}
@@ -130,6 +134,13 @@ export function CheckInSheet({ open, onClose, date: d0 }) {
       ${on(s, 'rhr') && html`<${Row} glyph="heart" color="#ff6b8b" label="Resting HR"><${NumInput} value=${v.rhr} onChange=${set('rhr')} decimal=${false} suffix="bpm" /></${Row}>`}
       ${on(s, 'hrv') && html`<${Row} glyph="hrv" color="#34c68e" label="HRV"><${NumInput} value=${v.hrv} onChange=${set('hrv')} decimal=${false} suffix="ms" /></${Row}>`}
     </div>`}
+    ${on(s, 'watchKcal') && html`<${Row} glyph="watch" color="#ff8a4c" label="Apple Watch calories, yesterday">
+      <div class="grid2">
+        <${NumInput} value=${v.activeKcal} onChange=${set('activeKcal')} decimal=${false} suffix="active" ariaLabel="Active energy" />
+        <${NumInput} value=${v.restingKcal} onChange=${set('restingKcal')} decimal=${false} suffix="resting" ariaLabel="Resting energy" />
+      </div>
+      <div class="tiny muted" style="padding-left:2px">${v.activeKcal != null && v.restingKcal != null ? `${fmt(v.activeKcal + v.restingKcal)} cal total. ` : ''}From Fitness → Activity, or Health → Active Energy and Resting Energy. Forge only compares these with your usual; it never adds them to your targets.</div>
+    </${Row}>`}
     ${(on(s, 'bodyFat') || on(s, 'vo2')) && html`<div class="grid2">
       ${on(s, 'bodyFat') && html`<${Row} glyph="bodyfat" color=${METRICS.bodyFat.color} label="Body fat"><${NumInput} value=${v.bodyFat} onChange=${set('bodyFat')} suffix="%" /></${Row}>`}
       ${on(s, 'vo2') && html`<${Row} glyph="vo2" color="#4fc3ff" label="VO₂ max"><${NumInput} value=${v.vo2} onChange=${set('vo2')} placeholder=${lastVo2 ? `Last ${lastVo2.v}` : ''} /></${Row}>`}
@@ -142,6 +153,7 @@ export function CheckInSheet({ open, onClose, date: d0 }) {
         setV({
           weight: s.weights[d] ?? null, sleep: r.sleep ?? null, energy: r.energy ?? null, rhr: r.rhr ?? null, hrv: r.hrv ?? null,
           steps: healthDay(s, stepsDay === 'yesterday' ? addDays(d, -1) : d).steps ?? null, bodyFat: s.health?.bodyFat?.[d] ?? null, vo2: s.health?.vo2?.[d] ?? null,
+          activeKcal: healthDay(s, addDays(d, -1)).activeKcal ?? null, restingKcal: healthDay(s, addDays(d, -1)).restingKcal ?? null,
         });
       }} /></${Field}>
     <div class="row">
@@ -162,7 +174,7 @@ export function WaterSheet({ open, onClose }) {
   const target = tr.water || 90;
   return html`<${Sheet} open=${open} onClose=${onClose} title="Water">
     <div class="center" style="display:flex;justify-content:center;margin:4px 0 18px">
-      <${Rings} size=${170} stroke=${12} rings=${[{ pct: had / target, color: 'var(--water)', track: 'rgba(255,255,255,.09)' }]}
+      <${Rings} size=${170} stroke=${12} rings=${[{ pct: had / target, color: 'var(--water)', track: 'var(--fill-2)' }]}
         label=${`${fmt(had)} of ${fmt(target)} ounces`}>
         <div style="font-size:40px;font-weight:760;line-height:1" class="num">${fmt(had)}</div>
         <div class="muted small">of ${fmt(target)} oz</div>

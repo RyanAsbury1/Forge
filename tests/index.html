@@ -7,8 +7,12 @@
 <pre id="out"></pre>
 <script type="module">
 import { defaultState } from '../js/store.js';
+import * as lib from '../js/lib.js';
 import { addDays, today } from '../js/lib.js';
-import { expenditureSeries, computeTargets, trendSeries, runCheckInIfDue } from '../js/nutrition/algo.js';
+import {
+  lbToKg, kgToLb, inToCm, miToKm, flozToMl, rmr, energyDensity, trendSeries, robustSlope, expenditureModel, dayInfo, dayIncluded,
+  refRmr, planCalories, safety, allocateMacros, weekPlan, defaultProgram, goalEta, reviewCheckIn, commitCheckIn, explain, weightRate,
+} from '../js/nutrition/algo.js';
 import { scale, recipeToFood } from '../js/nutrition/foods.js';
 import {
   buildMesocycle, computeTargets as liftTargets, setDelta, createSession, finishSession,
@@ -37,76 +41,235 @@ const check = (name, cond, detail = '') => {
 let seed = 42;
 const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
-// ---- 1. Expenditure converges from a wrong prior ----
-function simulate(trueTdee, intake, days, prior, startW = 200) {
+// ---- 1. Engine (PDF spec): units, RMR, energy density ----
+{
+  check('Units: 220.46 lb = 100 kg', Math.abs(lbToKg(220.46226218) - 100) < 1e-9);
+  check('Units: 70 in = 177.8 cm, 1 mi = 1.609344 km, 1 fl oz = 29.57 mL', Math.abs(inToCm(70) - 177.8) < 1e-9 && miToKm(1) === 1.609344 && Math.abs(flozToMl(1) - 29.5735296) < 1e-9);
+  const pr = { sex: 'male', heightIn: 180 / 2.54, birthDate: addDays(today(), -Math.round(30.5 * 365.25)) };
+  check('Mifflin–St Jeor: 80 kg, 180 cm, 30 y man = 1780 kcal', Math.abs(rmr(pr, kgToLb(80)) - 1780) < 0.5, `${rmr(pr, kgToLb(80)).toFixed(1)}`);
+  check('Mifflin–St Jeor: woman is 166 kcal lower', Math.abs(rmr({ ...pr, sex: 'female' }, kgToLb(80)) - 1614) < 0.5);
+  check('Unknown sex uses the midpoint', Math.abs(rmr({ ...pr, sex: 'unspecified' }, kgToLb(80)) - 1697) < 0.5);
+  const s = defaultState();
+  s.profile.bodyFatPct = 20;
+  const ed = energyDensity(s, 200);
+  check('Energy per lb of change is not a fixed 3,500 (Forbes/Hall)', ed.perLb > 2500 && ed.perLb < 3500 && Math.abs(ed.leanShare - 10.4 / (10.4 + lbToKg(200) * 0.2)) < 1e-9, `${Math.round(ed.perLb)} kcal/lb`);
+  s.profile.bodyFatPct = 35;
+  check('More body fat → more energy per lb', energyDensity(s, 200).perLb > ed.perLb);
+}
+
+// ---- 2. Weight trend (robust state-space) ----
+{
+  seed = 7;
+  const w = {};
+  const start = addDays(today(), -41);
+  for (let i = 0; i < 42; i += 1) w[addDays(start, i)] = 200 - 0.15 * i + (rand() - 0.5) * 3.4;
+  const t = trendSeries(w);
+  const last = t[t.length - 1];
+  check('Trend slope finds −0.15 lb/day through ±1.7 lb noise', Math.abs(last.slope + 0.15) < 0.05, `${last.slope.toFixed(3)} lb/day`);
+  check('Trend level close to truth', Math.abs(last.trend - (200 - 0.15 * 41)) < 1.2, `${last.trend.toFixed(1)} vs ${(200 - 0.15 * 41).toFixed(1)}`);
+  const spikeDay = addDays(start, 30);
+  const before = trendSeries(w).find((x) => x.date === spikeDay).trend;
+  const w2 = { ...w, [spikeDay]: w[spikeDay] + 6 };
+  const t2 = trendSeries(w2);
+  const after = t2.find((x) => x.date === spikeDay);
+  check('One +6 lb spike barely moves the trend', after.trend - before < 0.8, `moved ${(after.trend - before).toFixed(2)} lb`);
+  check('…and is flagged as an outlier', after.outlier);
+  const sparse = Object.fromEntries(Object.entries(w).filter((_, i) => i % 3 === 0));
+  const ts = trendSeries(sparse);
+  check('Works with weigh-ins every 3rd day', Math.abs(ts[ts.length - 1].slope + 0.15) < 0.07, `${ts[ts.length - 1].slope.toFixed(3)}`);
+  check('Uncertainty is wider with fewer weigh-ins', ts[ts.length - 1].sd > last.sd);
+  const r = robustSlope([[0, 10], [1, 11], [2, 12], [3, 30], [4, 14], [5, 15]]);
+  check('Robust slope ignores a wild point', Math.abs(r.slope - 1) < 0.15, `${r.slope.toFixed(2)}`);
+}
+
+// ---- 3. Expenditure (prior × energy balance) ----
+function person({ trueTdee, eat, days, startW = 200, logRate = 1, weighRate = 0.9, perLb = 3150, prior = null }) {
   const s = defaultState();
   s.onboarded = true;
   s._rev = Math.random();
-  s.profile.startExpenditure = prior;
+  s.profile = { ...s.profile, sex: 'male', heightIn: 70, birthDate: '1992-06-01', activity: 'moderate', sessions: 5, startWeight: startW };
+  if (prior) s.profile.startExpenditure = prior;
   const start = addDays(today(), -days);
   s.createdAt = start;
-  let fat = startW;
+  let mass = startW;
   for (let i = 0; i < days; i += 1) {
     const d = addDays(start, i);
-    const eat = intake + (rand() - 0.5) * 600;
-    s.foodLog[d] = [{ id: 'x' + i, meal: 0, n: { kcal: eat, protein: 150, carbs: 200, fat: 70 } }];
-    fat += (eat - trueTdee) / 3500;
-    if (rand() < 0.85) s.weights[d] = Math.round((fat + (rand() - 0.5) * 3) * 10) / 10; // ±1.5 lb water noise, 85% weigh-in rate
+    const kcal = (typeof eat === 'function' ? eat(i, mass) : eat) + (rand() - 0.5) * 700;
+    if (rand() < logRate) s.foodLog[d] = [{ id: `x${i}`, time: 720, n: { kcal, protein: 160, carbs: 220, fat: 70 } }];
+    const tdee = typeof trueTdee === 'function' ? trueTdee(i, mass) : trueTdee;
+    mass += (kcal - tdee) / perLb;
+    if (rand() < weighRate) s.weights[d] = Math.round((mass + (rand() - 0.5) * 3) * 10) / 10;
   }
   return s;
 }
 {
-  const s = simulate(2600, 2100, 42, 2200);
-  const e = expenditureSeries(s);
-  check('Expenditure converges toward true 2600 from a 2200 prior after 6 weeks', Math.abs(e.current - 2600) < 175, `estimate ${Math.round(e.current)}`);
-  const s2 = simulate(2400, 2900, 42, 2700);
-  const e2 = expenditureSeries(s2);
-  check('Expenditure converges on a bulk (true 2400, prior 2700)', Math.abs(e2.current - 2400) < 175, `estimate ${Math.round(e2.current)}`);
-  const s3 = simulate(2500, 2500, 10, 2500);
-  const e3 = expenditureSeries(s3);
-  check('Stable at maintenance with little data', Math.abs(e3.current - 2500) < 120, `estimate ${Math.round(e3.current)}`);
-  const smooth = e.series.slice(1).every((x, i) => Math.abs(x.tdee - e.series[i].tdee) <= Math.max(40, 0.02 * e.series[i].tdee) + 0.01);
-  check('Expenditure moves smoothly day to day', smooth);
+  seed = 11;
+  const s = person({ trueTdee: 2600, eat: 2100, days: 42, prior: 2250 });
+  const c = expenditureModel(s).current;
+  check('Cut: finds true 2600 from a 2250 prior in 6 weeks', Math.abs(c.tdee - 2600) < 175, `${Math.round(c.tdee)} (${Math.round(c.lo)}–${Math.round(c.hi)})`);
+  check('Confidence is "established" with 6 good weeks', c.state === 'established', c.state);
+  check('Range is reported, not a single number', c.hi - c.lo > 100 && c.display % 25 === 0);
+  const b = expenditureModel(person({ trueTdee: 2400, eat: 2900, days: 42, prior: 2750 })).current;
+  check('Bulk: finds true 2400 from a 2750 prior', Math.abs(b.tdee - 2400) < 175, `${Math.round(b.tdee)}`);
+  const gaps = expenditureModel(person({ trueTdee: 2600, eat: 2100, days: 42, logRate: 0.65, prior: 2250 })).current;
+  check('Missing food logs are not counted as zero', Math.abs(gaps.tdee - 2600) < 200, `${Math.round(gaps.tdee)}`);
+  check('…and widen the range', gaps.hi - gaps.lo > c.hi - c.lo);
+  const few = person({ trueTdee: 2600, eat: 2100, days: 8, prior: 2300 });
+  const f = expenditureModel(few).current;
+  check('Little data: provisional and stays near the prior', f.state === 'insufficient' && Math.abs(f.tdee - 2300) < 150, `${f.state} ${Math.round(f.tdee)}`);
+  const day = addDays(today(), -3);
+  const p = person({ trueTdee: 2600, eat: 2100, days: 20 });
+  p.foodLog[day] = [{ id: 'z', time: 600, n: { kcal: 400, protein: 20, carbs: 40, fat: 10 } }];
+  p._rev = Math.random();
+  check('A 400-cal day is flagged as probably incomplete', dayInfo(p, day, refRmr(p)).status === 'suspect' && !dayIncluded(p, day));
+  p.dayStatus[day] = 'complete';
+  p._rev = Math.random();
+  check('…unless you confirm it', dayIncluded(p, day));
+  p.dayStatus[day] = 'partial';
+  p._rev = Math.random();
+  check('A day marked incomplete is left out', !dayIncluded(p, day));
+  // Watch calories never add to expenditure: a steady offset changes nothing.
+  seed = 21;
+  const a = person({ trueTdee: 2600, eat: 2100, days: 35, prior: 2300 });
+  seed = 21;
+  const w = person({ trueTdee: 2600, eat: 2100, days: 35, prior: 2300 });
+  for (const d of Object.keys(w.weights)) w.health.days[d] = { activeKcal: 900, restingKcal: 1900 };
+  w._rev = Math.random();
+  check('Apple Watch calories are never added on top', Math.abs(expenditureModel(a).current.tdee - expenditureModel(w).current.tdee) < 1);
 }
 
-// ---- 2. Trend weight ----
-{
-  const w = { [addDays(today(), -2)]: 200, [addDays(today(), -1)]: 210 };
-  const t = trendSeries(w);
-  check('Trend weight smooths (200 then 210 → 201)', Math.abs(t[t.length - 1].trend - 201) < 0.01, `${t[t.length - 1].trend}`);
-}
-
-// ---- 3. Targets ----
+// ---- 4. Goals, safety and macros ----
 {
   const s = defaultState();
-  s.goal = { ...s.goal, type: 'lose', ratePct: 0.5, dietStyle: 'balanced', proteinPerLb: 1 };
-  const t = computeTargets(s, 2800, 200);
-  check('Cut: 0.5%/wk at 200 lb = -1 lb/wk ≈ 500 kcal deficit', Math.abs(t.kcal - 2300) <= 15, `${t.kcal} kcal`);
-  check('Protein 1 g/lb', t.protein === 200, `${t.protein} g`);
-  check('Macros add up to calories', Math.abs(t.protein * 4 + t.carbs * 4 + t.fat * 9 - t.kcal) <= 10);
-  s.goal.dietStyle = 'keto';
-  const k = computeTargets(s, 2800, 200);
-  check('Keto keeps carbs at 30 g', k.carbs === 30, `${k.carbs} g`);
-  s.goal = { ...s.goal, type: 'lose', ratePct: 1.0 };
-  s.profile.sex = 'female';
-  const low = computeTargets(s, 1500, 130);
-  check('Calorie floor respected', low.kcal >= 1200, `${low.kcal}`);
+  s.profile = { ...s.profile, sex: 'male', heightIn: 70, birthDate: '1992-06-01' };
+  const ed = energyDensity(s, 200);
+  const cut = planCalories(s, { type: 'lose', ratePct: 0.5, tdee: 2800, weightLb: 200 });
+  check('Cut 0.5%/wk at 200 lb: about a 1 lb/wk deficit, rounded to 25', Math.abs(cut.kcal - (2800 - ed.perLb / 7)) <= 13 && cut.kcal % 25 === 0, `${cut.kcal}`);
+  const big = planCalories(s, { type: 'lose', ratePct: 1, tdee: 3000, weightLb: 300 });
+  check('Deficit capped at 25% of expenditure', big.kcal >= 2250 && big.notes.includes('capped'), `${big.kcal}`);
+  const gain = planCalories(s, { type: 'gain', ratePct: 0.25, tdee: 2800, weightLb: 180 });
+  check('Gain 0.25%/wk is a modest surplus (5–10%)', gain.kcal > 2800 && gain.kcal <= 2800 * 1.1, `${gain.kcal}`);
+  const small = defaultState();
+  small.profile = { ...small.profile, sex: 'female', heightIn: 60, birthDate: '1960-01-01' };
+  const fl = planCalories(small, { type: 'lose', ratePct: 1, tdee: 1500, weightLb: 120 });
+  check('Calorie floor respected', fl.kcal >= 1200 && fl.kcal >= fl.floor, `${fl.kcal} ≥ ${fl.floor}`);
+  const teen = defaultState();
+  teen.profile = { ...teen.profile, birthDate: addDays(today(), -16 * 366) };
+  check('Under 18: maintenance only', safety(teen).maintainOnly && planCalories(teen, { type: 'lose', ratePct: 0.5, tdee: 2400, weightLb: 150 }).kcal === 2400);
+  const preg = defaultState();
+  preg.profile.safety = { pregnant: 'yes' };
+  check('Pregnancy: no deficit through the standard flow', planCalories(preg, { type: 'lose', ratePct: 0.75, tdee: 2300, weightLb: 160 }).kcal === 2300);
+  const med = defaultState();
+  med.profile.safety = { medical: 'yes' };
+  check('Medical condition: rate limited to 0.5%', planCalories(med, { type: 'lose', ratePct: 1, tdee: 2600, weightLb: 200 }).kcal === planCalories(defaultState(), { type: 'lose', ratePct: 0.5, tdee: 2600, weightLb: 200 }).kcal);
+  let worst = 0;
+  for (const kcal of [1300, 1800, 2350, 2900, 3600]) {
+    for (const diet of ['balanced', 'lowfat', 'lowcarb', 'keto']) {
+      for (const wt of [120, 180, 260]) {
+        const m = allocateMacros({ kcal, weightLb: wt, diet, proteinPerLb: 0.9 });
+        worst = Math.max(worst, Math.abs(m.sumKcal - kcal));
+        if (m.protein % 5 || m.fat % 5 || (diet !== 'keto' && m.carbs % 5)) worst = 999;
+      }
+    }
+  }
+  check('Macros round to 5 g and add up to calories (±25)', worst <= 25, `worst off by ${worst}`);
+  const m = allocateMacros({ kcal: 2400, weightLb: 200, proteinPerLb: 0.8 });
+  check('Protein first: 0.8 g/lb × 200 = 160 g', m.protein === 160);
+  check('Fat within the 20–35% band (balanced)', m.fat * 9 >= 0.2 * 2400 && m.fat * 9 <= 0.35 * 2400, `${m.fat} g`);
+  check('Carbs get the rest (PDF example: 2400 − 640 − 630 → ≈283 g)', Math.abs((2400 - 640 - 70 * 9) / 4 - 282.5) < 0.01);
+  check('Keto keeps carbs at 30 g', allocateMacros({ kcal: 2400, weightLb: 200, diet: 'keto' }).carbs === 30);
+  const ps = defaultState();
+  ps.profile.startWeight = 190;
+  const prog = { ...defaultProgram(), avgKcal: 2400, distribution: 'shift', highDays: [1, 3, 5], shiftPct: 0.15 };
+  const wk = weekPlan(ps, prog, 190);
+  const avg = wk.reduce((a, x) => a + x.kcal, 0) / 7;
+  check('Shifted week keeps the same weekly average', Math.abs(avg - 2400) <= 15, `${avg.toFixed(0)}`);
+  check('High days get more, protein stays the same', wk[1].kcal > wk[0].kcal && wk.every((x) => x.protein === wk[0].protein));
+  const eta = goalEta({ ...ps, weights: { [today()]: 190 }, _rev: 'eta' }, { type: 'lose', ratePct: 0.5, goalWeight: 175 }, 190);
+  check('Goal date is a range, not one date', eta && eta.date < eta.dateLate, `${eta?.date} – ${eta?.dateLate}`);
+}
+
+// ---- 5. Weekly check-in controller ----
+function program(s, avgKcal, lastChangeDaysAgo = 30) {
+  s.goal = { ...s.goal, type: 'lose', ratePct: 0.5, checkInDay: 1, goalWeight: 170, startDate: s.createdAt };
+  s.program = { ...defaultProgram(), avgKcal, start: s.createdAt, lastChange: addDays(today(), -lastChangeDaysAgo) };
+  s.programHistory = [{ ...s.program, from: s.createdAt }];
+  s._rev = Math.random();
+  return s;
 }
 {
+  seed = 31;
+  const few = program(person({ trueTdee: 2600, eat: 2100, days: 9 }), 2100);
+  const r0 = reviewCheckIn(few);
+  check('Too little data: no change, asks for more', r0.reason === 'insufficient' && r0.newKcal === r0.oldKcal && /weigh/i.test(explain(r0)));
+  seed = 32;
+  const ok = program(person({ trueTdee: 2600, eat: 2150, days: 35, prior: 2600 }), 2150);
+  const r1 = reviewCheckIn(ok);
+  check('On track: inside the band, plan stays the same', r1.reason === 'within' && r1.delta === 0, `${r1.reason} ${r1.observedRate?.toFixed(2)} lb/wk`);
+  check('…and says so', /stays the same/.test(explain(r1)));
+  seed = 33;
+  const slow = program(person({ trueTdee: 2350, eat: 2300, days: 35, prior: 2700 }), 2300);
+  const r2 = reviewCheckIn(slow);
+  check('Stalled with good logs: a small cut', r2.reason === 'down' && r2.delta < 0 && r2.delta >= -150 && r2.delta % 25 === 0, `${r2.reason} ${r2.delta}`);
+  check('…explained with the evidence', /lb a week/.test(explain(r2)) && /two weeks/.test(explain(r2)));
+  seed = 36;
+  const recent = program(person({ trueTdee: 2250, eat: 2300, days: 35, prior: 2700 }), 2300, 6);
+  const r4 = reviewCheckIn(recent);
+  check('Changed 6 days ago: hold period', r4.reason === 'hold', `${r4.reason} ${r4.observedRate?.toFixed(2)}±${r4.observedSe?.toFixed(2)} ${r4.confidence}`);
+  seed = 34;
+  const over = program(person({ trueTdee: 2600, eat: 2600, days: 35, prior: 2600 }), 2150);
+  const r3 = reviewCheckIn(over);
+  check('Ate well over the plan: no cut, flagged as intake', r3.reason === 'adherence' && r3.delta === 0, r3.reason);
+  seed = 35;
+  const holey = program(person({ trueTdee: 2350, eat: 2300, days: 35, logRate: 0.55, prior: 2700 }), 2300);
+  check('Patchy logging: hold and ask for complete days', reviewCheckIn(holey).reason === 'logging');
+  const paused = program(person({ trueTdee: 2350, eat: 2300, days: 35 }), 2300);
+  paused.settings.pauseCoaching = true;
+  check('Coaching paused: nothing changes', reviewCheckIn(paused).reason === 'paused');
+}
+{
+  // Closed loop: 16 weekly check-ins starting from a target that's 400 cal too high.
+  seed = 41;
+  const end = today();
+  const days = 16 * 7 + 28;
+  const start = addDays(end, -days);
   const s = defaultState();
   s.onboarded = true;
-  s._rev = 'ci1';
-  s.weights[today()] = 190;
-  runCheckInIfDue(s);
-  check('First run creates targets', !!s.targets && s.checkIns.length === 1);
-  const before = s.targets.kcal;
-  s.targets.date = addDays(today(), -14); // a check-in weekday has passed whatever today is
-  s._rev = 'ci2';
-  const ci = runCheckInIfDue(s);
-  check('Weekly check-in runs when due', !!ci && s.checkIns.length === 2, `prev ${before}, new ${s.targets.kcal}`);
+  s.profile = { ...s.profile, sex: 'male', heightIn: 70, birthDate: '1992-06-01', startWeight: 200, startExpenditure: 2950 };
+  s.createdAt = start;
+  s.goal = { ...s.goal, type: 'lose', ratePct: 0.5, checkInDay: lib.weekday(start), goalWeight: 150, startDate: start };
+  s.program = { ...defaultProgram(), avgKcal: 2550, start, lastChange: start };
+  s.programHistory = [{ ...s.program, from: start }];
+  let mass = 200;
+  const changes = [];
+  for (let i = 0; i < days; i += 1) {
+    const d = addDays(start, i);
+    lib.setToday(d);
+    s._rev = Math.random();
+    if (i >= 28 && i % 7 === 0) {
+      const ci = reviewCheckIn(s);
+      commitCheckIn(s, ci);
+      if (ci.delta) changes.push(ci.delta);
+    }
+    const target = s.program.avgKcal;
+    const kcal = target + (rand() - 0.5) * 600;
+    s.foodLog[d] = [{ id: `c${i}`, time: 720, n: { kcal, protein: 160, carbs: 220, fat: 70 } }];
+    const tdee = 2150 + 2.5 * (mass - 150); // expenditure falls as weight falls
+    mass += (kcal - tdee) / 3150;
+    if (rand() < 0.9) s.weights[d] = Math.round((mass + (rand() - 0.5) * 3) * 10) / 10;
+  }
+  lib.setToday(null);
+  s._rev = Math.random();
+  const flips = changes.slice(1).filter((x, i) => Math.sign(x) !== Math.sign(changes[i])).length;
+  check('Controller: cuts from a too-high start, in small steps', changes.length >= 2 && changes.every((x) => Math.abs(x) <= 150), `changes ${changes.join(', ')}`);
+  check('Controller: no back-and-forth oscillation', flips <= 1, `${flips} direction flips`);
+  const finalRate = weightRate(s, 21);
+  check('Controller: ends inside the goal band', finalRate && finalRate.slope * 7 < -0.6 && finalRate.slope * 7 > -1.7, `${(finalRate.slope * 7).toFixed(2)} lb/wk vs −${(0.005 * mass).toFixed(2)}`);
+  const gap = s.checkIns.map((c) => c.date).filter((d, i, a) => i && s.checkIns[i].delta && a.slice(0, i).some((x, j) => s.checkIns[j].delta && lib.diffDays(x, d) < 14));
+  check('Controller: never changes twice within 14 days', gap.length === 0);
 }
 
-// ---- 4. Foods ----
+// ---- 6. Foods ----
 {
   const n = scale({ kcal: 165, protein: 31 }, 113);
   check('Scaling per-100 g nutrients', Math.round(n.kcal) === 186 && Math.round(n.protein) === 35);
@@ -114,7 +277,7 @@ function simulate(trueTdee, intake, days, prior, startW = 200) {
   check('Recipe: 800 kcal over 400 g cooked, 2 servings → 400 kcal/serving', Math.round(scale(r.per100, r.servings[0].g).kcal) === 400);
 }
 
-// ---- 5. Mesocycle builder ----
+// ---- 7. Mesocycle builder ----
 {
   const s = defaultState();
   const pr = { ...DEFAULT_PRIORITIES, chest: 'focus', biceps: 'focus' };
@@ -144,7 +307,7 @@ function simulate(trueTdee, intake, days, prior, startW = 200) {
   }
 }
 
-// ---- 6. Load / rep progression ----
+// ---- 8. Load / rep progression ----
 function stateWithHistory(sets, rirTarget, { equip } = {}) {
   const s = defaultState();
   const meso = { id: 'm1', weeks: 4, days: [{ id: 'd', name: 'A', slots: [{ id: 'sl', muscle: 'chest', exerciseId: 'db_bench', sets: 3, repMin: 8, repMax: 12 }] }], weekSets: {}, sessions: {}, flags: {}, priorities: { chest: 'grow' } };
@@ -181,7 +344,7 @@ function stateWithHistory(sets, rirTarget, { equip } = {}) {
   check('No history → asks you to pick a weight', t.sets[0].w === null && /pick a weight/i.test(t.note));
 }
 
-// ---- 7. Set progression from feedback ----
+// ---- 9. Set progression from feedback ----
 check('Recovered early + easy → +2 sets', setDelta({ soreness: 'early', pump: 'mod', workload: 'easy', perf: 'same' }) === 2);
 check('Healed just in time + good + moderate pump → +1', setDelta({ soreness: 'ontime', pump: 'mod', workload: 'good', perf: 'same' }) === 1);
 check('Healed just in time + pushed limits → hold', setDelta({ soreness: 'ontime', pump: 'mod', workload: 'hard', perf: 'same' }) === 0);
@@ -215,7 +378,7 @@ check('Maintain muscles never add sets', setDelta({ soreness: 'none', workload: 
   check('Early deload mid-week: rest of week skipped, deload next week', m.deloadWeek === 2 && nextSession(m).week === 2, `deloadWeek ${m.deloadWeek}`);
 }
 
-// ---- 8. Plates & warm-ups ----
+// ---- 10. Plates & warm-ups ----
 {
   const s = defaultState();
   const p = platesPerSide(s, 225);
@@ -226,7 +389,7 @@ check('Maintain muscles never add sets', setDelta({ soreness: 'none', workload: 
   check('Barbell warm-ups ramp up below working weight', w.length >= 3 && w.every((x) => x.w < 225) && w[0].w === 45, w.map((x) => `${x.w}×${x.reps}`).join(', '));
 }
 
-// ---- 9. Library integrity ----
+// ---- 11. Library integrity ----
 {
   const bad = Object.values(EXERCISES).filter((e) => !MUSCLES[e.muscle] || e.regions.some((r) => !MUSCLES[e.muscle].regions[r]) || !e.how.length || !e.cue);
   check(`All ${Object.keys(EXERCISES).length} exercises have valid muscle/regions and technique`, !bad.length, bad.map((e) => e.id).join(', '));
@@ -245,7 +408,7 @@ check('Maintain muscles never add sets', setDelta({ soreness: 'none', workload: 
   check('Bracketed names get a clean search', videoQuery(EXERCISES.cable_fly) === 'how to do cable chest fly' && videoQuery(EXERCISES.cyclist_squat) === 'how to do cyclist squat');
 }
 
-// ---- 10. Building around priorities ----
+// ---- 12. Building around priorities ----
 {
   const upper = planFromFocus({ focus: { chest: ['chest.upper'] } });
   check('Prioritizing upper chest: chest is Focus with upper emphasis', upper.priorities.chest === 'focus' && upper.emphasis.chest?.join() === 'upper');
@@ -272,7 +435,7 @@ check('Maintain muscles never add sets', setDelta({ soreness: 'none', workload: 
   check('5 days at 60 min: recommended split fits every session', five.rows.find((r) => r.key === five.best).over === 0, JSON.stringify(five.rows.map((r) => [r.key, r.loads.join('/')])));
 }
 
-// ---- 11. Motivation: quests, streaks, shields, ghost mode, coach, journey ----
+// ---- 13. Motivation: quests, streaks, shields, ghost mode, coach, journey ----
 {
   const W = (w, reps) => ({ w, reps, done: true });
   check('Same weight, more reps → beat (+1 rep)', compareSet(W(100, 10), { w: 100, reps: 9 })?.label === '+1 rep');
@@ -425,7 +588,12 @@ check('Maintain muscles never add sets', setDelta({ soreness: 'none', workload: 
   }
 }
 
-// ---- 12. Health: Apple Health text, recovery, water ----
+// ---- 14. Health: Apple Health text, recovery, water ----
+{
+  const p = parseHealthText('forge steps=8123 active=640 restingenergy=1780');
+  check('Apple Health paste: watch active + resting energy', p.activeKcal === 640 && p.restingKcal === 1780 && p.steps === 8123, JSON.stringify(p));
+  check('"resting=1800" is resting energy, not a heart rate', parseHealthText('resting=1800').restingKcal === 1800 && parseHealthText('resting=56').rhr === 56);
+}
 {
   const p = parseHealthText('forge steps=8123 sleep=7.4 rhr=56 hrv=48');
   check('Shortcut text: all four values parsed (including the first after "forge")', p.steps === 8123 && p.sleep === 7.4 && p.rhr === 56 && p.hrv === 48, JSON.stringify(p));

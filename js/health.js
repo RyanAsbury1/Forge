@@ -11,6 +11,7 @@ export const METRICS = {
   bodyFat: { label: 'Body Fat %', short: 'Body fat', unit: '%', icon: 'bodyfat', color: '#c9b8ff' },
   cardio: { label: 'Cardio', short: 'Cardio', unit: 'min', icon: 'cardio', color: '#34c68e' },
   vo2: { label: 'VO2 Max', short: 'VO₂ max', unit: '', icon: 'vo2', color: '#34c68e' },
+  watchKcal: { label: 'Watch Calories', short: 'Watch calories', unit: 'cal', icon: 'flame', color: '#ff8a4c' },
 };
 
 export const CARDIO_TYPES = [
@@ -20,7 +21,7 @@ export const CARDIO_TYPES = [
 
 export const defaultTracking = () => ({
   water: 90, sleep: 7, steps: 7500, glass: 8,
-  metrics: { rhr: true, hrv: true, bodyFat: false, cardio: true, vo2: true },
+  metrics: { rhr: true, hrv: true, bodyFat: false, cardio: true, vo2: true, watchKcal: true },
   shortcut: false,
 });
 export const defaultHealth = () => ({ days: {}, bodyFat: {}, vo2: {}, cardio: [] });
@@ -136,12 +137,16 @@ export const fmtH = (h) => {
 };
 
 // ---- Apple Health Shortcut: parse the text it copies ----
-// Accepts "forge steps=8123 sleep=7.4 rhr=56 hrv=48 weight=171.2 bodyfat=18.2 vo2=44.1",
+// Accepts "forge steps=8123 sleep=7.4 rhr=56 hrv=48 weight=171.2 bodyfat=18.2 vo2=44.1 active=640 restingenergy=1780",
 // with any separators, decimal commas, and units (e.g. "7.4 hr", "56 bpm") after the numbers.
 const KEYS = {
   steps: 'steps', step: 'steps', stepcount: 'steps', sleep: 'sleep', sleepanalysis: 'sleep',
   rhr: 'rhr', resting: 'rhr', restinghr: 'rhr', restingheartrate: 'rhr', hrv: 'hrv', heartratevariability: 'hrv',
   weight: 'weight', bodymass: 'weight', bodyfat: 'bodyFat', bodyfatpercentage: 'bodyFat', fat: 'bodyFat', bf: 'bodyFat', vo2: 'vo2', vo2max: 'vo2',
+  // Apple Watch energy (yesterday's totals): active + resting = the total Apple Fitness shows.
+  active: 'activeKcal', activeenergy: 'activeKcal', activeenergyburned: 'activeKcal', activecalories: 'activeKcal', move: 'activeKcal',
+  restingenergy: 'restingKcal', basalenergy: 'restingKcal', basalenergyburned: 'restingKcal', restingcalories: 'restingKcal',
+  total: 'totalKcal', totalenergy: 'totalKcal', totalcalories: 'totalKcal',
 };
 export function parseHealthText(text) {
   const out = {};
@@ -155,9 +160,10 @@ export function parseHealthText(text) {
     if (!k) continue;
     let v = parseFloat(m[2].replace(',', '.'));
     if (!Number.isFinite(v)) continue;
+    if (k === 'rhr' && v > 250) k = 'restingKcal'; // "resting=1780" is resting energy, not a heart rate
     if (k === 'bodyFat' && v > 0 && v < 1) v *= 100; // Health exports body fat as a fraction
     if (k === 'sleep' && v > 24) v /= 60; // minutes → hours
-    out[k] = k === 'steps' || k === 'rhr' || k === 'hrv' ? Math.round(v) : Math.round(v * 10) / 10;
+    out[k] = ['steps', 'rhr', 'hrv', 'activeKcal', 'restingKcal', 'totalKcal'].includes(k) ? Math.round(v) : Math.round(v * 10) / 10;
   }
   return out;
 }

@@ -14,8 +14,9 @@ function niceTicks(lo, hi, count = 4) {
 }
 
 export const RANGES = [['7', '1W'], ['30', '1M'], ['90', '3M'], ['180', '6M'], ['365', '1Y']];
-export function RangePicker({ value, onChange }) {
-  return html`<div class="range-row" role="tablist">${RANGES.map(([v, l]) => html`<button role="tab" aria-selected=${v === value}
+export function RangePicker({ value, onChange, all }) {
+  const list = all ? [...RANGES, ['all', 'All']] : RANGES;
+  return html`<div class="range-row" role="tablist">${list.map(([v, l]) => html`<button role="tab" aria-selected=${v === value}
     class=${v === value ? 'on' : ''} onClick=${() => onChange(v)}>${l}</button>`)}</div>`;
 }
 export function inRange(points, range, end) {
@@ -30,7 +31,7 @@ export function TimeChart({ series, height = 180, yFmt = (v) => fmt(v), unit = '
   const [hover, setHover] = useState(null);
   const [table, setTable] = useState(false);
   const gid = useMemo(() => `ch${Math.random().toString(36).slice(2, 8)}`, []);
-  const hasData = series.some((s) => s.points.some((p) => p.v != null));
+  const hasData = series.some((s) => s.points.some((p) => p.v != null || p.lo != null));
   useEffect(() => {
     if (!ref.current) return undefined;
     const ro = new ResizeObserver(([e]) => setW(Math.max(200, e.contentRect.width)));
@@ -38,7 +39,9 @@ export function TimeChart({ series, height = 180, yFmt = (v) => fmt(v), unit = '
     return () => ro.disconnect();
   }, [hasData]);
 
-  const all = series.flatMap((s) => s.points.filter((p) => p.v != null));
+  const all = series.flatMap((s) => (s.type === 'band'
+    ? s.points.filter((p) => p.lo != null).flatMap((p) => [{ d: p.d, v: p.lo }, { d: p.d, v: p.hi }])
+    : s.points.filter((p) => p.v != null)));
   if (!all.length) return html`<div ref=${ref} class="empty small">Not enough data yet.</div>`;
   const dates = [...new Set(series.flatMap((s) => s.points.map((p) => p.d)))].sort();
   const d0 = dates[0];
@@ -78,21 +81,26 @@ export function TimeChart({ series, height = 180, yFmt = (v) => fmt(v), unit = '
     }
     return p;
   };
-  const valueAt = (s, d) => s.points.find((p) => p.d === d)?.v;
+  const valueAt = (s, d) => {
+    const p = s.points.find((q) => q.d === d);
+    if (!p) return null;
+    return s.type === 'band' ? (p.lo == null ? null : `${yFmt(p.lo)}–${yFmt(p.hi)}`) : p.v;
+  };
+  const show = (s, v) => (s.type === 'band' ? v : yFmt(v));
   const showLegend = series.length > 1;
 
   return html`<div ref=${ref}>
     ${showLegend && html`<div class="legend">${series.map((s) => html`<span>
-      <i class=${`swatch ${s.type === 'dots' ? 'dotted' : ''}`} style=${`background:${s.color}`}></i>${s.label}</span>`)}</div>`}
+      <i class=${`swatch ${s.type === 'dots' ? 'dotted' : ''} ${s.type === 'band' ? 'band' : ''} ${s.dashed ? 'dashed' : ''}`} style=${`background:${s.color}`}></i>${s.label}</span>`)}</div>`}
     <div class="chart" onPointerMove=${onMove} onPointerDown=${onMove}
       onPointerLeave=${() => setHover(null)} onTouchMove=${onMove}>
       <svg viewBox=${`0 0 ${w} ${height}`} height=${height} role="img"
         aria-label=${series.map((s) => s.label).join(', ')}>
         ${ticks.map((t) => html`<g>
-          <line x1=${L} x2=${w - R} y1=${y(t)} y2=${y(t)} stroke="rgba(255,255,255,.055)" stroke-width="1" />
+          <line x1=${L} x2=${w - R} y1=${y(t)} y2=${y(t)} stroke="var(--line)" stroke-width="1" />
           <text x=${L - 8} y=${y(t) + 4} text-anchor="end" font-size="11" fill="#6a6a77" class="num">${yFmt(t)}</text>
         </g>`)}
-        <line x1=${L} x2=${w - R} y1=${T + ph} y2=${T + ph} stroke="rgba(255,255,255,.12)" stroke-width="1" />
+        <line x1=${L} x2=${w - R} y1=${T + ph} y2=${T + ph} stroke="var(--line-2)" stroke-width="1" />
         ${xTicks.map((d, i) => html`<text x=${x(d)} y=${height - 6} font-size="11" fill="#6a6a77"
           text-anchor=${i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'}>${fmtShort(d)}</text>`)}
         <defs>${series.filter((s) => s.area).map((s, i) => html`<linearGradient id=${`${gid}${i}`} x1="0" y1="0" x2="0" y2="1">
@@ -102,7 +110,14 @@ export function TimeChart({ series, height = 180, yFmt = (v) => fmt(v), unit = '
           if (pts.length < 2) return null;
           return html`<path d=${`${linePath(pts)}L${x(pts[pts.length - 1].d).toFixed(1)},${T + ph}L${x(pts[0].d).toFixed(1)},${T + ph}Z`} fill=${`url(#${gid}${i})`} />`;
         })}
-        ${series.map((s) => {
+        ${series.filter((s) => s.type === 'band').map((s) => {
+          const pts = s.points.filter((p) => p.lo != null);
+          if (pts.length < 2) return null;
+          const top = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.d).toFixed(1)},${y(p.hi).toFixed(1)}`).join('');
+          const bot = [...pts].reverse().map((p) => `L${x(p.d).toFixed(1)},${y(p.lo).toFixed(1)}`).join('');
+          return html`<path d=${`${top}${bot}Z`} fill=${s.color} opacity=".18" />`;
+        })}
+        ${series.filter((s) => s.type !== 'band').map((s) => {
           if (s.type === 'bars') {
             return s.points.filter((p) => p.v != null).map((p) => {
               const top = y(Math.max(p.v, lo));
@@ -113,23 +128,23 @@ export function TimeChart({ series, height = 180, yFmt = (v) => fmt(v), unit = '
             });
           }
           if (s.type === 'dots') {
-            return s.points.filter((p) => p.v != null).map((p) => html`<circle cx=${x(p.d)} cy=${y(p.v)} r="4"
-              fill=${s.color} stroke="#121219" stroke-width="2" />`);
+            return s.points.filter((p) => p.v != null).map((p) => html`<circle cx=${x(p.d)} cy=${y(p.v)} r=${p.hollow ? 3.5 : 4}
+              fill=${p.hollow ? 'var(--surface)' : s.color} stroke=${p.hollow ? s.color : 'var(--surface)'} stroke-width="2" />`);
           }
           return html`<path d=${linePath(s.points)} fill="none" stroke=${s.color} stroke-width="2"
             stroke-linejoin="round" stroke-linecap="round" stroke-dasharray=${s.dashed ? '5 4' : undefined} />`;
         })}
         ${hover && html`<g>
-          <line x1=${x(hover)} x2=${x(hover)} y1=${T} y2=${T + ph} stroke="rgba(255,255,255,.3)" stroke-width="1" stroke-dasharray="3 3" />
-          ${series.filter((s) => s.type !== 'bars' && valueAt(s, hover) != null).map((s) => html`<circle
-            cx=${x(hover)} cy=${y(valueAt(s, hover))} r="5" fill=${s.color} stroke="#121219" stroke-width="2" />`)}
+          <line x1=${x(hover)} x2=${x(hover)} y1=${T} y2=${T + ph} stroke="var(--fill-3)" stroke-width="1" stroke-dasharray="3 3" />
+          ${series.filter((s) => s.type !== 'bars' && s.type !== 'band' && valueAt(s, hover) != null).map((s) => html`<circle
+            cx=${x(hover)} cy=${y(valueAt(s, hover))} r="5" fill=${s.color} stroke="var(--surface)" stroke-width="2" />`)}
         </g>`}
       </svg>
       ${hover && html`<div class="tip" style=${`left:${Math.min(Math.max(0, x(hover) - 60), w - 140)}px`}>
         <div class="faint" style="margin-bottom:3px">${fmtShort(hover)}</div>
         ${series.map((s) => {
           const v = valueAt(s, hover);
-          return v == null ? null : html`<div>${series.length > 1 && html`<span class="dot" style=${`background:${s.color}`}></span> ${s.label}: `}<b class="num" style=${series.length > 1 ? '' : 'font-size:17px'}>${yFmt(v)}${unit}</b></div>`;
+          return v == null ? null : html`<div>${series.length > 1 && html`<span class="dot" style=${`background:${s.color}`}></span> ${s.label}: `}<b class="num" style=${series.length > 1 ? '' : 'font-size:17px'}>${show(s, v)}${unit}</b></div>`;
         })}
       </div>`}
     </div>
@@ -141,7 +156,7 @@ export function TimeChart({ series, height = 180, yFmt = (v) => fmt(v), unit = '
       <table class="data"><thead><tr><th>Date</th>${series.map((s) => html`<th>${s.label}</th>`)}</tr></thead>
       <tbody>${[...dates].reverse().map((d) => html`<tr><td>${fmtShort(d)}</td>${series.map((s) => {
         const v = valueAt(s, d);
-        return html`<td>${v == null ? '–' : yFmt(v)}</td>`;
+        return html`<td>${v == null ? '–' : show(s, v)}</td>`;
       })}</tr>`)}</tbody></table></div>`}
   </div>`;
 }

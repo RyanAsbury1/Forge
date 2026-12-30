@@ -2,14 +2,19 @@
 
 A personal nutrition coach and hypertrophy trainer that installs from the browser as a Home Screen app on iPhone and Android.
 
-- **Nutrition:** log food by search (USDA + Open Food Facts), barcode scan, recipes, saved meals or quick add. Weigh in daily. Each week it re-estimates your real energy expenditure from your intake and weight trend and adjusts your calories and macros toward your goal.
+- **Tabs:** Dashboard · Food Log · + (shortcuts) · Strategy · Train. More (settings, library, backup, help) opens from the profile button.
+- **Dashboard:** a customizable set of cards (weekly nutrition, expenditure, weight trend, goal progress, energy balance, habits, body metrics, today's macros, steps, watch calories, water, sleep, heart, training and motivation). Every card opens a detail screen with charts and explanations.
+- **Food Log:** an hourly timeline for each day, with a food logger for search (USDA + Open Food Facts), barcode, nutrition-label photos, quick add, your library (foods, recipes, meals, favorites) and optional **AI logging**: describe a meal or snap a photo and review the estimate before it's logged. AI uses your own OpenRouter key, pasted in **More → AI Food Logging**; it stays on the phone and is never included in backups.
+- **Strategy:** your goal (lose, maintain, gain or recomposition, at a rate you choose) and program (coached or manual, diet style, protein level, calories spread evenly or shifted to chosen days), with a weekly check-in that explains every decision, including when nothing changes.
 - **Training:** asks what you most want to grow (whole muscle groups, or parts of them like upper chest, side delts or the biceps long head) and builds a mesocycle around it, then runs it with Renaissance Periodization-style principles: volume landmarks (MEV/MAV/MRV), reps-in-reserve that drop week to week, set changes driven by your soreness, pump and workload feedback, and deloads. Over 200 exercises, grouped by body part and area (Shoulders → front, side and rear delts), each with a technique guide and a YouTube "how to" search. Filter your routine by muscle group to see just those exercises.
 - **In the gym:** every set gets a weight and rep target (go up, hold or come down), plus a rest timer, warm-up sets, plates per side, a technique guide per exercise, and personal notes.
-- **Health:** a quick Morning Check-In for weight, sleep, energy, steps, resting heart rate, HRV, body fat and VO₂ max, plus water and cardio logging. On iPhone an Apple Health Shortcut can fill it in with one tap (see **Help & Support → Connect Apple Health**). Recovery from these numbers shows up on Home and in the workout.
+- **Health:** a quick Morning Check-In for weight, sleep, energy, steps, Apple Watch active and resting calories, resting heart rate, HRV, body fat and VO₂ max, plus water and cardio logging. On iPhone an Apple Health Shortcut can fill it in with one tap (see **Help & Support → Connect Apple Health**). Recovery from these numbers shows up on Home and in the workout.
 - **Progress:** Weight (trend chart and key metrics), Body Comp (body fat, lean mass, measurements, photos), Performance (estimated 1RMs and health trends) and Nutrition (expenditure, intake vs. target, check-ins).
 - **Motivation, for training alone:** daily, weekly and monthly quests built from your own data, smart streaks with Streak Shields, Ghost Mode (you vs. you 30 days ago), a built-in coach that only talks about numbers you actually logged, and a Journey timeline of everything you've achieved. Inside a workout, every set shows what you lifted last time and lights up when you beat it.
 
-Everything is stored on your phone. There is no server, account or tracking.
+- **Appearance:** Dark, Light or Match Phone, with seven color palettes or a custom color you pick (**More → Appearance**).
+
+Everything is stored on your phone. There is no server, account or tracking. The only things that ever leave it are food searches, and the descriptions or photos you choose to send for AI logging.
 
 ---
 
@@ -82,9 +87,15 @@ To delete an old mesocycle, tap the trash button next to it under **Past mesocyc
 
 ## How the coaching works
 
-**Expenditure.** Your daily weigh-ins are smoothed into a trend weight. Over a rolling 28-day window, the app compares the calories you logged with how your weight actually moved (about 3,500 kcal per lb), and nudges its expenditure estimate toward that result. How hard it nudges depends on how much data you have, so a few missing days or a salty meal won't throw it off. Days with nothing logged are left out. If you only logged part of a day, open that day in the diary and set **Use this day for expenditure?** to **Incomplete** so it's left out too. Once a week, on your check-in day, it sets new targets: expenditure plus or minus your goal rate, protein per lb of body weight, fat and carbs by your diet style, with a calorie floor.
+**The loop.** Collect your logs → check them → estimate your weight trend → infer your expenditure → set targets → review progress weekly → adjust carefully. This follows the algorithm spec in this project's PDF.
 
-In simulations with noisy weigh-ins and intake, the estimate is typically within about 100 kcal of the true value after 3–4 weeks, even when the starting guess was 400 kcal off.
+**Weight trend.** A Kalman-style trend model separates slow tissue change from day-to-day water swings, with robust handling of odd weigh-ins. Days you tag (travel, illness, a salty meal) count for less.
+
+**Expenditure.** It starts from your profile (Mifflin–St Jeor × an activity range, with a wide margin) and moves toward what your data shows over a 28-day window: average intake on complete days minus the energy in your trend change. The energy per pound depends on your body fat (often 2,500–3,300 kcal, not a flat 3,500). Missing days are skipped, never counted as zero, and very low days you haven't confirmed are treated as probably incomplete. Every estimate has a range and a confidence state: Provisional, Developing or Established.
+
+**Targets and check-ins.** Target = expenditure ± what your goal rate needs, with a calorie floor, a 25% cap on deficits and a 15% cap on surpluses. Protein comes first (0.7–1.0 g per lb), then fat (with a healthy minimum), and carbs get the rest, rounded to 5 g. Each week the check-in works through, in order: enough data? already inside your goal range? changed in the last 14 days? complete logs? did intake match the plan? an unusual week? training or recovery suffering? Only then does it make a small, proportional change (100–150 kcal at most). Safety screening keeps people under 18, pregnant or with an eating-disorder history at maintenance, and caps changes for medical conditions.
+
+**Apple Watch and steps.** These are a supporting signal only. Forge compares them with your own normal; a sustained change can nudge today's expenditure estimate a little (at most 150 kcal), but watch calories are never added to your targets.
 
 **Training.** The muscles you pick to prioritize become Focus muscles: they get the most starting sets, are trained at least twice a week, and go first in each session while you're fresh. Everything else either keeps growing or drops to maintenance volume, your choice, and **Fine-tune each muscle** lets you override any of it. The app builds every split that fits your training days and recommends the one whose sessions best fit your time. Each muscle starts its mesocycle near its minimum effective volume (more for Focus muscles). After each session you rate pump and workload, and at the next session for that muscle you rate soreness. That feedback adds sets (up to +2), holds, or removes a set for next week, capped at MRV and about 12 sets per muscle per session. Reps in reserve go 3 → 2 → 1 → 0 across the hard weeks, followed by a deload week at half the sets. If you report joint pain, or your reps drop while you are still sore, the app flags it and can suggest an early deload.
 
@@ -104,15 +115,16 @@ Weight targets use a rep-in-reserve-adjusted 1RM estimate from your last session
 
 ## Limitations
 
-- **No direct Apple Health access.** iOS doesn't let web apps read HealthKit. The Apple Health Shortcut copies your numbers as text and **Paste from Apple Health** reads them; it wasn't tested on a real iPhone. On Android, enter them by hand. Steps and workouts don't change the expenditure estimate, and you don't need them to: the estimate comes from intake vs. weight change, which already reflects your real activity.
+- **No direct Apple Health access.** iOS doesn't let web apps read HealthKit. The Apple Health Shortcut copies your numbers as text and **Paste from Apple Health** reads them; it wasn't tested on a real iPhone. On Android, enter them by hand. Steps and watch calories only nudge the expenditure estimate slightly: the main estimate comes from intake vs. weight change, which already reflects your real activity.
 - **Barcode scanning** needs camera permission. It uses the built-in scanner where available and a bundled ZXing scanner otherwise. It wasn't tested on a real iPhone camera; if a code won't scan, type the number under the barcode.
 - **The rest timer beep** only plays while the app is open on screen. Phones pause web apps in the background, but the timer catches up when you come back. During a workout Forge asks the phone to keep the screen on (Android Chrome and recent iOS).
+- **AI estimates** can be off, especially for oils, sauces and portion size. Review each item before logging. AI logging needs internet and OpenRouter credit, and wasn't tested against the live service.
 - **Open Food Facts** is crowd-sourced. Check the label on anything that looks off, and save a corrected copy as a custom food.
 - This isn't affiliated with Renaissance Periodization or MacroFactor, and it isn't medical advice.
 
 ## Updating the app
 
-After changing any file, open `sw.js` and bump `VERSION` (e.g. `forge-v5` → `forge-v6`), then upload or push the changes. The phone fetches the new version in the background and uses it the next time you open the app. Your data isn't affected.
+After changing any file, open `sw.js` and bump `VERSION` (e.g. `forge-v6` → `forge-v7`), then upload or push the changes. The phone fetches the new version in the background and uses it the next time you open the app. Your data isn't affected.
 
 ## Running it on a computer
 

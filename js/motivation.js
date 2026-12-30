@@ -12,6 +12,7 @@ import {
   allSessions, e1rm, totalWeeks, deloadWeek, plannedSets, nextSession, increment,
 } from './training/engine.js';
 import { getExercise, MUSCLES } from './training/library.js';
+import { targetsOn } from './nutrition/algo.js';
 import { entryTotals, trendSeries, latestTrend } from './nutrition/algo.js';
 import {
   healthDay, tracking, series, latestDated, datedSeries, on, fmtH,
@@ -135,6 +136,8 @@ function weekTarget(windows, ws) {
 }
 
 export function targetsAt(state, d) {
+  // v6: targets come from the program (per weekday) once one exists.
+  if (state.program) return targetsOn(state, d);
   let tg = null;
   for (const c of state.checkIns) if (c.date <= d) tg = c.targets;
   return tg || state.checkIns[0]?.targets || state.targets || null;
