@@ -1,6 +1,6 @@
 // Offline support: app files are cached; food database calls always go to the network.
 // Bump VERSION when you deploy changes so phones pick up the new files.
-const VERSION = 'forge-v6.1';
+const VERSION = 'forge-v6.2';
 const ASSETS = [
   './',
   './css/app.css',

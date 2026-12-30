@@ -108,7 +108,7 @@ const MODE_ART = {
 
 function Appearance() {
   const s = useStore();
-  const th = { mode: 'dark', palette: 'forge', ...(s.settings.theme || {}) };
+  const th = { mode: 'dark', palette: 'graphite', ...(s.settings.theme || {}) };
   const set = (patch) => update((st) => { st.settings.theme = { ...th, ...patch }; });
   const customOn = th.palette === 'custom' && !!th.custom;
   const pickValue = th.custom || PALETTES.find((x) => x.id === th.palette)?.a || '#5b3cf0';

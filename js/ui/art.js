@@ -8,8 +8,8 @@ export function LogoMark({ size = 64 }) {
   const id = useId('lg');
   return html`<svg class="logo-mark" width=${size} height=${size * 0.74} viewBox="0 0 100 74" aria-hidden="true">
     <defs>
-      <linearGradient id=${`${id}a`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9a82ff" /><stop offset="1" stop-color="#5b3cf0" /></linearGradient>
-      <linearGradient id=${`${id}b`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6d50f6" /><stop offset="1" stop-color="#3f25b8" /></linearGradient>
+      <linearGradient id=${`${id}a`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--accent-2)" /><stop offset="1" style="stop-color:var(--accent)" /></linearGradient>
+      <linearGradient id=${`${id}b`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:color-mix(in srgb, var(--accent) 85%, var(--page))" /><stop offset="1" style="stop-color:color-mix(in srgb, var(--accent) 62%, var(--page))" /></linearGradient>
     </defs>
     <path d="M20 18 L34 18 L14 72 L0 72 Z" fill=${`url(#${id}b)`} />
     <path d="M28 2 L100 2 L91 18 L20 18 Z" fill=${`url(#${id}a)`} />

@@ -585,7 +585,7 @@ table.data tr:last-child td { border-bottom: 0; }
 .progress-steps { display: flex; gap: 6px; margin: 6px 0 26px; }
 .progress-steps i { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-3); transition: background .3s; }
 .progress-steps i.on { background: var(--accent-grad); }
-.app-mark { width: 84px; height: 84px; border-radius: 22px; display: block; margin: 18px 0 26px; box-shadow: 0 20px 44px -14px color-mix(in srgb, var(--accent) 80%, transparent), inset 0 0 0 1px rgba(255, 255, 255, .1); }
+.app-mark { width: 84px; height: 84px; border-radius: 22px; display: block; margin: 18px 0 26px; box-shadow: 0 14px 30px -14px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .1); }
 .hero-title { font-size: 46px; font-weight: 800; letter-spacing: -.035em; line-height: .95; text-transform: uppercase; }
 .hero-title span { background: var(--accent-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 ol.how { padding-left: 22px; margin: 6px 0; }
@@ -1037,7 +1037,7 @@ body.typing .dock, body.no-dock .dock { transform: translateY(110%); opacity: 0;
 .ob .lead { font-size: 17px; color: var(--text-soft); margin: 0 0 26px; line-height: 1.45; }
 .ob-welcome { isolation: isolate; position: relative; margin: calc(-1 * var(--safe-top) - 10px) -20px 0; padding: calc(var(--safe-top) + 70px) 20px 0; text-align: center; overflow: hidden; }
 .ob-welcome .mountains { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
-.ob-welcome .logo-mark { display: block; margin: 0 auto 10px; filter: drop-shadow(0 10px 30px color-mix(in srgb, var(--accent) 55%, transparent)); }
+.ob-welcome .logo-mark { display: block; margin: 0 auto 10px; }
 .wordmark { font-family: "Archivo", var(--font); font-stretch: 125%; font-weight: 800; letter-spacing: .14em; font-size: 40px; color: var(--text); margin: 0; line-height: 1; }
 .tagline { font-size: 34px; font-weight: 760; letter-spacing: -.02em; line-height: 1.15; margin: 56px 0 44px; }
 .tagline span { color: var(--accent-2); }

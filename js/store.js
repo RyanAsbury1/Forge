@@ -55,7 +55,7 @@ export function defaultState() {
       usdaKey: '', lastBackup: null, mealNames: ['Breakfast', 'Lunch', 'Dinner', 'Snacks'],
       aiKey: '', aiModel: '', // OpenRouter, for AI food logging (stays on this phone; left out of backups)
       pauseCoaching: false, hideCalories: false,
-      theme: { mode: 'dark', palette: 'forge' },
+      theme: { mode: 'dark', palette: 'graphite', v: 2 },
       dayStart: 6, // first hour shown on the Food Log timeline
       dashboard: null, // Customize Dashboard layout (null = default)
     },
@@ -120,6 +120,10 @@ function merge(base, saved) {
 // v5 → v6: meals become times of day; goal + diet settings become a nutrition program.
 const MEAL_TIMES = [8 * 60, 12 * 60, 18 * 60, 15 * 60, 20 * 60, 21 * 60, 21 * 60, 21 * 60];
 function migrate(st) {
+  // v6.2: Graphite becomes the default palette. Installs still on the old default switch once;
+  // a palette picked after this (Forge included) is kept.
+  const th = st.settings.theme;
+  if (th && !th.v) st.settings.theme = { ...th, palette: !th.palette || th.palette === 'forge' ? 'graphite' : th.palette, v: 2 };
   for (const list of Object.values(st.foodLog || {})) {
     for (const e of list) {
       if (e.time == null) {

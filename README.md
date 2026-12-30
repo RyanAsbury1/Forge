@@ -12,7 +12,7 @@ A personal nutrition coach and hypertrophy trainer that installs from the browse
 - **Progress:** Weight (trend chart and key metrics), Body Comp (body fat, lean mass, measurements, photos), Performance (estimated 1RMs and health trends) and Nutrition (expenditure, intake vs. target, check-ins).
 - **Motivation, for training alone:** daily, weekly and monthly quests built from your own data, smart streaks with Streak Shields, Ghost Mode (you vs. you 30 days ago), a built-in coach that only talks about numbers you actually logged, and a Journey timeline of everything you've achieved. Inside a workout, every set shows what you lifted last time and lights up when you beat it.
 
-- **Appearance:** Dark, Light or Match Phone, with seven color palettes or a custom color you pick (**More → Appearance**).
+- **Appearance:** Dark, Light or Match Phone, with seven color palettes (Graphite by default) or a custom color you pick (**More → Appearance**).
 
 Everything is stored on your phone. There is no server, account or tracking. The only things that ever leave it are food searches, and the descriptions or photos you choose to send for AI logging.
 

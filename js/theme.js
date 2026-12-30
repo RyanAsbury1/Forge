@@ -3,13 +3,13 @@
 // next launch paints the right colors before the data store has loaded.
 
 export const PALETTES = [
+  { id: 'graphite', name: 'Graphite', a: '#1e1e26', b: '#e8e8ee' },
   { id: 'forge', name: 'Forge', a: '#5b3cf0', b: '#9c88ff' },
   { id: 'ember', name: 'Ember', a: '#d4451f', b: '#ff9b72' },
   { id: 'tide', name: 'Tide', a: '#1d74e5', b: '#74b4ff' },
   { id: 'jade', name: 'Jade', a: '#0b8762', b: '#52d8a8' },
   { id: 'orchid', name: 'Orchid', a: '#cf3b8c', b: '#ff8bc8' },
   { id: 'solar', name: 'Solar', a: '#e3a500', b: '#ffd45e' },
-  { id: 'graphite', name: 'Graphite', a: '#1e1e26', b: '#e8e8ee' },
 ];
 export const MODES = [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match Phone']];
 export const PAGE_COLOR = { dark: '#07070a', light: '#f2f2f6' };
@@ -81,13 +81,13 @@ export function customVars(hex, mode) {
 const CUSTOM_PROPS = ['--accent', '--accent-2', '--accent-3', '--accent-ink'];
 
 const mq = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
-let current = { mode: 'dark', palette: 'forge' };
+let current = { mode: 'dark', palette: 'graphite' };
 
 export const resolvedMode = (mode) => (mode === 'system' ? (mq?.matches ? 'light' : 'dark') : mode === 'light' ? 'light' : 'dark');
 
 export function applyTheme(theme) {
-  current = { mode: theme?.mode || 'dark', palette: theme?.palette || 'forge', custom: normHex(theme?.custom) };
-  if (current.palette === 'custom' && !current.custom) current.palette = 'forge';
+  current = { mode: theme?.mode || 'dark', palette: theme?.palette || 'graphite', custom: normHex(theme?.custom) };
+  if (current.palette === 'custom' && !current.custom) current.palette = 'graphite';
   const el = document.documentElement;
   const m = resolvedMode(current.mode);
   if (el.dataset.mode !== m) el.dataset.mode = m;
@@ -106,7 +106,7 @@ export function applyTheme(theme) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', PAGE_COLOR[m]);
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', m);
   document.body.style.background = PAGE_COLOR[m];
-  try { localStorage.setItem(KEY, JSON.stringify({ ...current, vars })); } catch { /* private mode */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ ...current, vars, v: 2 })); } catch { /* private mode */ }
 }
 
 mq?.addEventListener?.('change', () => { if (current.mode === 'system') applyTheme(current); });
