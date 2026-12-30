@@ -103,15 +103,21 @@ function DotGrid({ days, state }) {
 }
 
 // ---- Weekly nutrition (two pages: intake vs targets, energy balance) ----
-const ROWS = [['kcal', 'Calories', 'var(--accent-2)', ''], ['protein', 'Protein', 'var(--protein)', 'g'], ['fat', 'Fat', 'var(--fat)', 'g'], ['carbs', 'Carbs', 'var(--carbs)', 'g']];
+const ROWS = [['kcal', 'Calories', 'var(--accent-2)', '', 'flame'], ['protein', 'Protein', 'var(--protein)', 'g', 'P'], ['fat', 'Fat', 'var(--fat)', 'g', 'F'], ['carbs', 'Carbs', 'var(--carbs)', 'g', 'C']];
+// Calories mark: a solid flame with a cut-out core, drawn in the palette's accent color.
+const FLAME = html`<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12.6 1.2c.6 3.3 2.3 5.2 4 7.1 1.8 2 3.6 4.1 3.6 7.3 0 4.2-3.7 7.6-8.2 7.6s-8.2-3.4-8.2-7.6c0-2.8 1.4-4.8 3.1-6.4.2 1.9.9 3.3 2.2 4.2-.4-4.3 1.3-7.6 3.5-12.2zM12 21c1.9 0 3.4-1.5 3.4-3.4 0-1.6-.9-2.7-1.9-3.8-.4 1-1 1.8-1.9 2.2.1-1.5-.2-2.7-.9-3.8-1.3 1.3-2.1 2.9-2.1 5C8.6 19.5 10.1 21 12 21z" /></svg>`;
 function WeeklyNutrition({ s }) {
   const [mode, setMode] = useState('eaten');
   const [page, setPage] = useState(0);
+  const [selDay, setSelDay] = useState(null);
   const scroller = useRef(null);
   const t = today();
   const ws = weekStart(t);
   const days = dateRange(ws, addDays(ws, 6));
   const eaten = days.map((d) => entryTotals(s.foodLog[d]));
+  // The right-hand numbers are for one day: today, or the day tapped in the grid.
+  const si = Math.max(0, days.indexOf(selDay && days.includes(selDay) ? selDay : t));
+  const pick = (i) => { haptic(); setSelDay(days[i]); };
   const tg = days.map((d) => targetsOn(s, d));
   const rows = ROWS.filter(([k]) => k !== 'kcal' || !hideKcal(s));
   const exp = expenditureModel(s);
@@ -140,23 +146,23 @@ function WeeklyNutrition({ s }) {
             ${[['eaten', 'Eaten'], ['left', 'Left']].map(([k, l]) => html`<button role="tab" aria-selected=${mode === k} class=${mode === k ? 'on' : ''} onClick=${() => setMode(k)}>${l}</button>`)}
           </div>
         </div>
-        ${rows.map(([k, label, color, u]) => {
-          const totE = eaten.reduce((a, e, i) => a + (days[i] <= t ? e[k] || 0 : 0), 0);
-          const totT = tg.reduce((a, x) => a + (x?.[k] || 0), 0);
+        ${rows.map(([k, label, color, u, mark]) => {
+          const dayE = Math.round(eaten[si][k] || 0);
+          const dayT = Math.round(tg[si]?.[k] || 0);
           return html`<div class="wn-row">
-            <div class="wn-label"><i class="dot" style=${`background:${color}`}></i>${label}</div>
             <div class="wn-cells">${days.map((d, i) => {
               const target = tg[i]?.[k] || 0;
               const e = eaten[i][k] || 0;
               const future = d > t;
               const pct = target ? (mode === 'eaten' ? e / target : Math.max(0, target - e) / target) : 0;
-              return html`<div class=${cls('wn-cell', d === t && 'now', future && 'future')}>
+              return html`<div class=${cls('wn-cell', i === si && 'sel', future && 'future')} onClick=${() => pick(i)}>
                 <i style=${`height:${Math.min(100, pct * 100)}%;background:${color};${pct > 1.05 && mode === 'eaten' ? 'box-shadow:inset 0 3px 0 var(--over)' : ''}`}></i></div>`;
             })}</div>
-            <div class="wn-total num">${fmt(mode === 'eaten' ? totE : Math.max(0, totT - totE))}<small>${u}${mode === 'eaten' ? ` / ${fmt(totT)}${u}` : ' left'}</small></div>
+            <div class="wn-total num" aria-label=${`${label}: ${fmt(dayE)}${u} of ${fmt(dayT)}${u}`}>${fmt(mode === 'eaten' ? dayE : Math.max(0, dayT - dayE))}<small>${mode === 'eaten' ? `${u} / ${fmt(dayT)}${u}` : `${u} left`}</small></div>
+            <span class="wn-mark" style=${`color:${color}`} title=${label}>${mark === 'flame' ? FLAME : mark}</span>
           </div>`;
         })}
-        <div class="wn-row days"><div class="wn-label"></div><div class="wn-cells">${days.map((d, i) => html`<span class=${cls(d === t && 'now')}>${DAY1[i]}</span>`)}</div><div class="wn-total"></div></div>
+        <div class="wn-row days"><div class="wn-cells">${days.map((d, i) => html`<button class=${cls(i === si && 'sel', d === t && 'now')} aria-pressed=${i === si} aria-label=${`Show ${d === t ? 'today' : DAY1[i]}`} onClick=${() => pick(i)}>${DAY1[i]}</button>`)}</div><div class="wn-total"></div><span class="wn-mark"></span></div>
       </section>
       <section class="page" aria-label="Energy balance">
         <div class="row between wk-top">
