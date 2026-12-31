@@ -1,6 +1,6 @@
 // Shared helpers: UI library re-exports, dates, numbers, ids.
 export {
-  h, html, render, useState, useEffect, useRef, useMemo, useCallback, useLayoutEffect,
+  h, html, render, Component, useState, useEffect, useRef, useMemo, useCallback, useLayoutEffect,
 } from './vendor/preact-htm.js';
 
 export const uid = () =>

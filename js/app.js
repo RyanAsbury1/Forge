@@ -1,5 +1,5 @@
 import {
-  html, render, useState, isAndroid, isIOS,
+  html, render, Component, useState, isAndroid, isIOS,
 } from './lib.js';
 import { initStore, useStore, update } from './store.js';
 import { applyTheme } from './theme.js';
@@ -46,11 +46,26 @@ const REDIRECTS = { '/today': '/dash', '/food/add': '/log' };
 document.documentElement.classList.toggle('android', isAndroid);
 document.documentElement.classList.toggle('ios', isIOS);
 
+// One screen failing shows a message there instead of blanking the whole app.
+class Guard extends Component {
+  componentDidCatch(err) { console.error(err); this.setState({ err }); }
+  render() {
+    const { err } = this.state;
+    if (!err) return this.props.children;
+    return html`<main class="screen"><div class="card" style="margin:calc(env(safe-area-inset-top) + 24px) 16px 0;padding:20px">
+      <b style="font-size:18px">This screen hit a problem</b>
+      <p style="color:var(--text-2);margin:8px 0 12px">Your data is safe. Try another tab, or reload Forge.</p>
+      <p style="font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--text-3);word-break:break-word;margin:0 0 14px">${String(err.message || err)}</p>
+      <button class="btn" onClick=${() => location.reload()}>Reload Forge</button>
+    </div></main>`;
+  }
+}
+
 function App() {
   const state = useStore();
   const { path } = useRoute();
   const [quick, setQuick] = useState(false);
-  if (!state.onboarded) return html`<${Onboarding} />`;
+  if (!state.onboarded) return html`<${Guard}><${Onboarding} /></${Guard}>`;
   if (REDIRECTS[path]) { setTimeout(() => go(REDIRECTS[path] + location.hash.slice(1 + path.length)), 0); return null; }
   const Screen = ROUTES.find(([p]) => path.startsWith(p))?.[1] || Dashboard;
   // Full-screen flows (workout, logger, goal and program setup) hide the tab bar.
@@ -59,7 +74,7 @@ function App() {
   document.body.classList.toggle('hide-kcal', !!state.settings.hideCalories);
   applyTheme(state.settings.theme);
   return html`<div class="app">
-    <${Screen} key=${path} />
+    <${Guard} key=${path}><${Screen} /></${Guard}>
     <${Dock} path=${path} onPlus=${() => setQuick(true)} />
     <${QuickActions} open=${quick} onClose=${() => setQuick(false)} />
     <${SheetHost} />
@@ -83,12 +98,10 @@ async function main() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') checkIn();
   });
-  // Offline caching on the real site; skipped on localhost (unless ?sw) so edits show up immediately.
-  const dev = (['localhost', '127.0.0.1'].includes(location.hostname) || location.hostname.endsWith('.localhost')) && !location.search.includes('sw');
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    if (dev) navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister()));
-    else navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW registration failed', e));
-  }
+  // Started: tell the startup guard in index.html (which also registers the offline worker).
+  window.__forgeOK = true;
+  document.getElementById('boot-fail')?.remove();
+  try { sessionStorage.removeItem('forge-repair'); } catch (e) { /* private mode */ }
 }
 
 main();

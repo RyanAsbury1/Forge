@@ -35,6 +35,92 @@
       } catch (e) { /* first launch */ }
     })();
   </script>
+  <script>
+    // Startup guard. This runs even if the app's own files fail to load, so a bad upload or a
+    // stale offline copy can never leave a blank screen: it repairs once, then explains.
+    (function () {
+      var host = location.hostname;
+      var dev = (host === 'localhost' || host === '127.0.0.1' || /\.localhost$/.test(host)) && location.search.indexOf('sw') < 0;
+      var sw = navigator.serviceWorker;
+      var shown = false;
+
+      // Clears the cached app files (never your data, which lives in IndexedDB) and reloads.
+      function repair() {
+        var jobs = [];
+        if (sw) jobs.push(sw.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }));
+        if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }));
+        return Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
+      }
+      window.__forgeRepair = repair;
+
+      function fail(why, slow) {
+        if (window.__forgeOK || shown) return;
+        // A slow start keeps listening, so a real error after it still gets reported (and replaces it).
+        shown = !slow;
+        if (!slow) {
+          var tried = false;
+          try { tried = sessionStorage.getItem('forge-repair') === '1'; sessionStorage.setItem('forge-repair', '1'); } catch (e) { tried = true; }
+          if (!tried) { repair(); return; }
+        }
+        var old = document.getElementById('boot-fail');
+        if (old) old.remove();
+        if (!document.body) { document.addEventListener('DOMContentLoaded', function () { shown = false; fail(why, slow); }); return; }
+        var box = document.createElement('div');
+        box.id = 'boot-fail';
+        box.setAttribute('style', 'position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:32px 28px;background:#0e0e12;color:#e8e8ee;font:16px/1.45 -apple-system,system-ui,sans-serif');
+        box.innerHTML = '<b style="font-size:22px">Forge couldn\u2019t start</b>'
+          + '<div>Your data is safe. It\u2019s stored on this phone, and repairing only clears the downloaded app files.</div>'
+          + '<div style="font:13px/1.4 ui-monospace,Menlo,monospace;color:#a9a9b6;background:#1c1c23;border-radius:12px;padding:12px;word-break:break-word"></div>'
+          + '<div style="color:#a9a9b6;font-size:14px">If this keeps happening, the upload may be incomplete: every file and folder from the zip (css, fonts, icons, js, index.html, sw.js, manifest.webmanifest) must sit at the top of the repository.</div>'
+          + '<button style="margin-top:6px;padding:15px;border:0;border-radius:14px;background:#e8e8ee;color:#111116;font:600 17px -apple-system,system-ui,sans-serif">Repair and reload</button>';
+        box.children[2].textContent = why;
+        box.querySelector('button').onclick = repair;
+        document.body.appendChild(box);
+        if (!slow) findMissing(box.children[2], why);
+      }
+      window.__forgeFail = fail;
+
+      // Names the exact files the site is missing, using the file list in sw.js.
+      function findMissing(el, why) {
+        fetch('./sw.js', { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (txt) {
+          var files = (txt.match(/'\.\/[^']+'/g) || []).map(function (q) { return q.slice(3, -1); }).filter(Boolean);
+          if (!txt) files = ['sw.js'];
+          return Promise.all(files.map(function (f) {
+            if (f === 'sw.js') return f;
+            return fetch('./' + f, { method: 'HEAD', cache: 'no-store' }).then(function (r) { return r.ok ? null : f; }, function () { return null; });
+          }));
+        }).then(function (miss) {
+          miss = miss.filter(Boolean);
+          if (miss.length) el.textContent = 'Missing from the website: ' + miss.join(', ') + '\n\n' + why;
+          el.style.whiteSpace = 'pre-wrap';
+        }).catch(function () {});
+      }
+
+      // A file that fails to load (capture phase catches <script>/<link> errors too) or a module that won't link.
+      window.addEventListener('error', function (e) {
+        var t = e.target;
+        if (t && t !== window && (t.src || t.href)) fail('Couldn\u2019t load ' + (t.src || t.href).replace(location.origin, ''));
+        else if (e.message) fail(e.message + (e.filename ? ' (' + e.filename.replace(location.origin, '') + ':' + e.lineno + ')' : ''));
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e.reason;
+        fail(String((r && (r.message || r)) || 'Unknown error'));
+      });
+      setTimeout(function () { fail('Forge took too long to start. Check your connection, then tap below.', true); }, 15000);
+
+      // Registering the offline worker here, not in the app's code, means a fixed upload still
+      // arrives on phones whose current copy is broken.
+      if (sw && location.protocol !== 'file:') {
+        if (dev) sw.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); });
+        else {
+          var had = !!sw.controller;
+          sw.register('./sw.js').then(function (r) { r.update().catch(function () {}); }).catch(function () {});
+          // A new version took over while the old copy was still failing to start: load the new one.
+          sw.addEventListener('controllerchange', function () { if (had && !window.__forgeOK) location.reload(); });
+        }
+      }
+    })();
+  </script>
 </head>
 <body>
   <div id="app"></div>
