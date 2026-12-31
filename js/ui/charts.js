@@ -98,10 +98,10 @@ export function TimeChart({ series, height = 180, yFmt = (v) => fmt(v), unit = '
         aria-label=${series.map((s) => s.label).join(', ')}>
         ${ticks.map((t) => html`<g>
           <line x1=${L} x2=${w - R} y1=${y(t)} y2=${y(t)} stroke="var(--line)" stroke-width="1" />
-          <text x=${L - 8} y=${y(t) + 4} text-anchor="end" font-size="11" fill="#6a6a77" class="num">${yFmt(t)}</text>
+          <text x=${L - 8} y=${y(t) + 4} text-anchor="end" font-size="11" fill="var(--text-3)" class="num">${yFmt(t)}</text>
         </g>`)}
         <line x1=${L} x2=${w - R} y1=${T + ph} y2=${T + ph} stroke="var(--line-2)" stroke-width="1" />
-        ${xTicks.map((d, i) => html`<text x=${x(d)} y=${height - 6} font-size="11" fill="#6a6a77"
+        ${xTicks.map((d, i) => html`<text x=${x(d)} y=${height - 6} font-size="11" fill="var(--text-3)"
           text-anchor=${i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'}>${fmtShort(d)}</text>`)}
         <defs>${series.filter((s) => s.area).map((s, i) => html`<linearGradient id=${`${gid}${i}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stop-color=${s.color} stop-opacity=".45" /><stop offset="1" stop-color=${s.color} stop-opacity="0" /></linearGradient>`)}</defs>

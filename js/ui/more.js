@@ -56,7 +56,7 @@ function You() {
   const row = (href, glyph, color, label, sub) => html`<a class="mrow" href=${`#${href}`}>
     <span class="rc-ic"><${Glyph} name=${glyph} color=${color} /></span><span class="grow">${label}</span>
     ${sub && html`<span class="small muted ellipsis" style="max-width:42%">${sub}</span>`}<span class="chev"><${Icon} name="right" /></span></a>`;
-  const group = (title, rows) => html`<h2 class="dsec-title">${title}</h2><div class="mgroup">${rows}</div>`;
+  const group = (title, rows) => html`<h2 class="mgroup-label">${title}</h2><div class="mgroup">${rows}</div>`;
   return html`<div class="screen">
     <${Header} backTo="/dash" title="More" large=${false} />
     <div class="you-head">
@@ -70,40 +70,40 @@ function You() {
       <div><div class="sv">${fmt(m.totals.daysLogged)}</div><div class="sk">Days logged</div></div>
     </div>
     ${group('General', html`
-      ${row('/more/profile', 'person', '#9c88ff', 'Profile & Body', s.profile.name || '')}
+      ${row('/more/profile', 'person', '#9c88ff', 'Profile & body', s.profile.name || '')}
       ${row('/more/appearance', 'sun', 'var(--accent-2)', 'Appearance', `${MODES.find(([v]) => v === (s.settings.theme?.mode || 'dark'))?.[1]} · ${PALETTES.find((x) => x.id === (s.settings.theme?.palette || 'forge'))?.name}`)}
-      ${row('/more/ai', 'burst', '#c9a6ff', 'AI Food Logging', s.settings.aiKey ? 'Connected' : 'Not set up')}
-      ${row('/more/data', 'data', '#7f95ff', 'Food Databases', s.settings.usdaKey ? 'USDA key set' : '')}
+      ${row('/more/ai', 'burst', '#c9a6ff', 'AI food logging', s.settings.aiKey ? 'Connected' : 'Not set up')}
+      ${row('/more/data', 'data', '#7f95ff', 'Food databases', s.settings.usdaKey ? 'USDA key set' : '')}
       ${row('/more/help?topic=health', 'heart', '#ff5fb4', 'Apple Health', tr.shortcut ? 'Shortcut set up' : '')}
       ${install && html`<button class="mrow" onClick=${install}><span class="rc-ic"><${Glyph} name="install" color="#9c88ff" /></span><span class="grow">Install Forge</span><span class="chev"><${Icon} name="right" /></span></button>`}`)}
     ${group('Features', html`
       ${row('/dash/customize', 'dashboard', '#5aa9ff', 'Dashboard')}
       ${row('/more/foodlog', 'foodlog', '#34c68e', 'Food Log')}
-      ${row('/more/strategy', 'strategy', '#9c88ff', 'Strategy & Coaching', s.settings.pauseCoaching ? 'Paused' : '')}
-      ${row('/more/health', 'heart', '#ff6b8b', 'Health Tracking', [tr.water && 'water', tr.sleep && 'sleep', tr.steps && 'steps'].filter(Boolean).join(', '))}
+      ${row('/more/strategy', 'strategy', '#9c88ff', 'Strategy & coaching', s.settings.pauseCoaching ? 'Paused' : '')}
+      ${row('/more/health', 'heart', '#ff6b8b', 'Health tracking', [tr.water && 'water', tr.sleep && 'sleep', tr.steps && 'steps'].filter(Boolean).join(', '))}
       ${row('/more/training', 'dumbbell', '#9a7bff', 'Training', EXPERIENCE[s.training.experience]?.label)}
-      ${row('/more/landmarks', 'bars', '#3fc4e8', 'Volume Landmarks', 'MEV · MAV · MRV')}`)}
+      ${row('/more/landmarks', 'bars', '#3fc4e8', 'Volume landmarks', 'MEV · MAV · MRV')}`)}
     ${group('Library', html`
-      ${row('/more/foods', 'food', '#34c68e', 'My Foods', `${Object.values(s.foods).filter((f) => f.custom).length}`)}
+      ${row('/more/foods', 'food', '#34c68e', 'My foods', `${Object.values(s.foods).filter((f) => f.custom).length}`)}
       ${row('/more/recipes', 'recipe', '#f2c224', 'Recipes', `${Object.keys(s.recipes).length}`)}`)}
     ${group('Motivation', html`
       ${row('/more/journey', 'journey', '#ff8a4c', 'Journey')}
       ${row('/more/achievements', 'achievement', '#f5c451', 'Achievements', m.totals.questsDone ? `${fmt(m.totals.questsDone)} quests` : '')}`)}
     ${group('Data', html`
-      ${row('/more/backup', 'backup', '#3fc4e8', 'Backup & Restore', s.settings.lastBackup ? `Last ${fmtDate(s.settings.lastBackup)}` : 'Never')}
-      ${row('/more/export', 'data', '#8f8fa3', 'Export as Spreadsheet')}
-      <a class="mrow" href="#/more/reset" style="color:var(--bad)"><span class="rc-ic" style="color:var(--bad)"><${Icon} name="reset" /></span><span class="grow">Reset App</span><span class="chev"><${Icon} name="right" /></span></a>`)}
+      ${row('/more/backup', 'backup', '#3fc4e8', 'Backup & restore', s.settings.lastBackup ? `Last ${fmtDate(s.settings.lastBackup)}` : 'Never')}
+      ${row('/more/export', 'data', '#8f8fa3', 'Export as spreadsheet')}
+      <a class="mrow" href="#/more/reset" style="color:var(--bad)"><span class="rc-ic" style="color:var(--bad)"><${Icon} name="reset" /></span><span class="grow">Reset app</span><span class="chev"><${Icon} name="right" /></span></a>`)}
     ${group('Support', html`
       ${row('/more/help', 'help', '#9c88ff', 'Help')}
-      ${row('/more/about', 'bulb', '#f2c224', 'How Forge Works')}`)}
-    <p class="tiny faint center" style="margin-top:24px">Forge v6 · ${MODEL_VERSION} · Everything is stored on this phone only</p>
+      ${row('/more/about', 'bulb', '#f2c224', 'How Forge works')}`)}
+    <p class="you-foot">Forge 7.0 · ${MODEL_VERSION} · Everything stays on this phone</p>
   </div>`;
 }
 
 const MODE_ART = {
-  dark: { bg: '#07070a', bar: '#1c1c25' },
-  light: { bg: '#f2f2f6', bar: '#ffffff' },
-  system: { bg: 'linear-gradient(135deg, #07070a 50%, #f2f2f6 50%)', bar: 'rgba(128,128,140,.45)' },
+  dark: { bg: '#0a0a0c', bar: '#1b1b1f' },
+  light: { bg: '#f2f2f5', bar: '#ffffff' },
+  system: { bg: 'linear-gradient(135deg, #0a0a0c 50%, #f2f2f5 50%)', bar: 'rgba(128,128,140,.45)' },
 };
 
 function Appearance() {
@@ -130,11 +130,13 @@ function Appearance() {
     <h2 class="dsec-title">Color</h2>
     <div class="card"><div class="pal-grid">${PALETTES.map((p) => {
       const on = th.palette === p.id;
+      // Each swatch shows its accent as it looks in the mode on screen now.
+      const sw = document.documentElement.dataset.mode === 'light' ? p.a : p.b;
       return html`<button class=${cls('pal', on && 'on')} aria-pressed=${on} aria-label=${`${p.name} colors`} onClick=${() => set({ palette: p.id })}>
-        <i style=${`background:linear-gradient(135deg, ${p.b}, ${p.a})`}>${on && html`<span style=${`color:${inkOn(p.a, p.b)};display:flex`}><${Icon} name="check" /></span>`}</i>${p.name}</button>`;
+        <i style=${`background:${sw}`}>${on && html`<span style=${`color:${inkOn(sw)};display:flex`}><${Icon} name="check" /></span>`}</i>${p.name}</button>`;
     })}
       <label class=${cls('pal', customOn && 'on')}>
-        <i style=${`background:${th.custom ? `linear-gradient(135deg, ${cv['--accent-2']}, ${cv['--accent']})` : 'conic-gradient(from 90deg, #ff5f5f, #ffd23f, #4fd6a4, #4fa3ff, #b06cff, #ff5f9e, #ff5f5f)'}`}>
+        <i style=${`background:${th.custom ? cv['--accent'] : 'conic-gradient(from 90deg, #ff5f5f, #ffd23f, #4fd6a4, #4fa3ff, #b06cff, #ff5f9e, #ff5f5f)'}`}>
           ${customOn && html`<span style=${`color:${cv['--accent-ink']};display:flex`}><${Icon} name="check" /></span>`}
           <input type="color" class="pal-input" aria-label="Pick a custom color" value=${pickValue}
             onInput=${(e) => set({ palette: 'custom', custom: e.target.value })} />
@@ -176,7 +178,7 @@ function AiSettings() {
   useEffect(() => { load(); }, []);
   const save = () => { update((st) => { st.settings.aiKey = key.trim(); }); toast(key.trim() ? 'Key saved on this phone' : 'Key removed'); };
   return html`<div class="screen">
-    <${Header} backTo="" title="AI Food Logging" sub="Describe a meal, snap a photo, or read a nutrition label. Runs on your own OpenRouter account." />
+    <${Header} backTo="" title="AI food logging" sub="Describe a meal, snap a photo, or read a nutrition label. Runs on your own OpenRouter account." />
     <div class="card">
       <h3>OpenRouter key</h3>
       <ol class="how small"><li>Sign in at <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">openrouter.ai</a> and add a few dollars of credit.</li>
@@ -219,7 +221,7 @@ function FoodLogSettings() {
 function StrategySettings() {
   const s = useStore();
   return html`<div class="screen">
-    <${Header} backTo="" title="Strategy & Coaching" />
+    <${Header} backTo="" title="Strategy & coaching" />
     <div class="card list-card">
       <div class="info-row"><div class="grow"><div class="il">Pause coaching</div><div class="is">For holidays, illness or a break. Targets stay put and check-ins wait.</div></div>
         <${Toggle} checked=${s.settings.pauseCoaching} onChange=${(v) => update((st) => { st.settings.pauseCoaching = v; })} label="Pause coaching" /></div>
@@ -280,7 +282,7 @@ function HealthSettings() {
   const tr = tracking(s);
   const set = (patch) => update((st) => { st.tracking = { ...tracking(st), ...patch }; });
   return html`<div class="screen">
-    <${Header} title="Health Tracking" backTo="" sub="What shows up in Morning Check-In, your quests and Progress. Turn off anything you don't care about." />
+    <${Header} title="Health tracking" backTo="" sub="What shows up in Morning Check-In, your quests and Progress. Turn off anything you don't care about." />
     <${TrackFields} tr=${tr} set=${set} />
     <${Field} label="One tap on Home's water + adds">
       <${Picker} value=${tr.glass || 8} ariaLabel="Glass size" onChange=${(v) => set({ glass: Number(v) })}
@@ -313,7 +315,7 @@ function Profile() {
   const yn = [['no', 'No'], ['yes', 'Yes'], ['skip', 'Not saying']];
   const scr = safety(s);
   return html`<div class="screen">
-    <${Header} backTo="" title="Profile & Body" />
+    <${Header} backTo="" title="Profile & body" />
     <div class="center mb16"><${Avatar} s=${s} size=${96} />
       ${p.avatar && html`<button class="link-btn mt8" onClick=${() => { const id = p.avatar; update((st) => { st.profile.avatar = null; }); deletePhoto(id); }}>Remove photo</button>`}</div>
     <${Field} label="Name" hint="Stays on this phone.">
@@ -397,7 +399,7 @@ function Landmarks() {
   const s = useStore();
   const [editing, setEditing] = useState(null);
   return html`<div class="screen">
-    <${Header} backTo="" title="Volume Landmarks" sub="Weekly direct sets per muscle" />
+    <${Header} backTo="" title="Volume landmarks" sub="Weekly direct sets per muscle" />
     <p class="small muted">Starting points from Renaissance Periodization's published ranges, scaled for your experience. If you learn your own (for example you always need a deload at 16 chest sets), set them here.</p>
     <div class="list">${MUSCLE_ORDER.map((m) => {
       const lm = landmarks(s, m);
@@ -420,7 +422,7 @@ function MyFoods() {
   const s = useStore();
   const foods = Object.values(s.foods).filter((f) => f.custom);
   return html`<div class="screen">
-    <${Header} backTo="" title="My Foods" right=${html`<button class="btn small" onClick=${() => go('/food/custom')}>+ New</button>`} />
+    <${Header} backTo="" title="My foods" right=${html`<button class="btn small" onClick=${() => go('/food/custom')}>+ New</button>`} />
     ${foods.length ? html`<div class="list">${foods.map((f) => {
       const n = scale(f.per100, f.servings[0]?.g || 100);
       return html`<a class="list-item" href=${`#/food/custom?id=${encodeURIComponent(f.id)}`} style="text-decoration:none">
@@ -451,7 +453,7 @@ function DataSettings() {
   const s = useStore();
   const [key, setKey] = useState(s.settings.usdaKey);
   return html`<div class="screen">
-    <${Header} backTo="" title="Food Databases" />
+    <${Header} backTo="" title="Food databases" />
     <div class="card">
       <h3>USDA FoodData Central</h3>
       <p class="small muted mt8">Generic foods (chicken breast, rice…) come from the USDA. Without your own key the app uses a shared demo key that allows only a handful of searches per hour. A personal key is free and allows 1,000 per hour.</p>
@@ -504,7 +506,7 @@ function Backup() {
     } catch (err) { toast(err.message); }
   };
   return html`<div class="screen">
-    <${Header} backTo="" title="Backup & Restore" />
+    <${Header} backTo="" title="Backup & restore" />
     <div class="notice small">${isAndroid
       ? html`Everything is stored only inside this app on this phone. If you uninstall it or clear Chrome's site data, it's gone, so back up regularly. In the share sheet, choose <b>Drive</b> or <b>Files</b>; if no share sheet opens, the file goes to Downloads.`
       : html`Everything is stored only inside this app on this phone. If you delete the Home Screen app or clear Safari data, it's gone, so back up regularly. On iPhone, choose <b>Save to Files</b> (iCloud Drive) in the share sheet.`}</div>
@@ -544,7 +546,7 @@ function ResetApp() {
     location.hash = '#/today';
   };
   return html`<div class="screen">
-    <${Header} backTo="" title="Reset App" />
+    <${Header} backTo="" title="Reset app" />
     <div class="card">
       <h3>Start over from scratch</h3>
       <p class="small muted mt8">This permanently erases everything Forge has stored on this phone and takes you back to setup:</p>
@@ -567,7 +569,7 @@ function About() {
   const pr = expenditureModel(s).prior;
   const pm = pr?.mean ?? pr;
   return html`<div class="screen">
-    <${Header} backTo="" title="How Forge Works" />
+    <${Header} backTo="" title="How Forge works" />
     <div class="card small">
       <h3>The loop</h3>
       <p class="mt8">Collect your logs → check them → estimate your weight trend → infer your expenditure → set targets → review progress weekly → adjust carefully. Every number comes with a range and a confidence level, and nothing changes without a reason Forge can explain.</p>

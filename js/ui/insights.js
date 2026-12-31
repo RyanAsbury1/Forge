@@ -68,7 +68,7 @@ export function WeightTrend() {
   for (const d of Object.keys(s.weights).sort().reverse()) (months[monthKey(d)] = months[monthKey(d)] || []).push(d);
   const trendAt = Object.fromEntries(tr.map((x) => [x.date, x]));
   return html`<div class="screen">
-    <${Header} backTo="/dash" title="Weight Trend" right=${html`<button class="icon-btn" aria-label="Add weigh-in" onClick=${() => openSheet('weight')}><${Icon} name="plus" /></button>`} />
+    <${Header} backTo="/dash" title="Weight trend" right=${html`<button class="icon-btn" aria-label="Add weigh-in" onClick=${() => openSheet('weight')}><${Icon} name="plus" /></button>`} />
     <${Seg} options=${[['chart', 'Trend'], ['entries', 'Scale entries']]} value=${view} onChange=${setView} />
     ${view === 'chart' && html`
       <div class="stat-row mt16">
@@ -77,8 +77,8 @@ export function WeightTrend() {
       </div>
       <div class="card">
         <${TimeChart} unit=" lb" yFmt=${(x) => fmt(x, 1)} height=${220} series=${[
-          { key: 't', label: 'Trend weight', color: '#5aa9ff', area: true, points: pts.map((p) => ({ d: p.d, v: p.trend })) },
-          { key: 'w', label: 'Scale weight', color: '#8f8fa3', type: 'dots', points: pts.map((p) => ({ d: p.d, v: p.weight, hollow: p.outlier })) },
+          { key: 't', label: 'Trend weight', color: 'var(--series-1)', area: true, points: pts.map((p) => ({ d: p.d, v: p.trend })) },
+          { key: 'w', label: 'Scale weight', color: 'var(--text-3)', type: 'dots', points: pts.map((p) => ({ d: p.d, v: p.weight, hollow: p.outlier })) },
         ]} />
         <${RangePicker} value=${range} onChange=${setRange} all />
       </div>
@@ -154,10 +154,10 @@ export function Expenditure() {
     </div>
     <div class="card">
       <${TimeChart} unit=" cal" height=${220} series=${[
-        { key: 'r', label: 'Likely range', color: '#a48cff', type: 'band', points: pts.map((p) => ({ d: p.d, lo: p.lo, hi: p.hi })) },
-        { key: 'e', label: 'Expenditure', color: '#a48cff', points: pts.map((p) => ({ d: p.d, v: p.tdee })) },
-        ...(hasWatch ? [{ key: 'w', label: 'Apple Watch', color: '#ff8a4c', dashed: true, points: watch }] : []),
-        { key: 'i', label: 'Intake', color: '#5c5c6b', type: 'dots', points: intake },
+        { key: 'r', label: 'Likely range', color: 'var(--series-1)', type: 'band', points: pts.map((p) => ({ d: p.d, lo: p.lo, hi: p.hi })) },
+        { key: 'e', label: 'Expenditure', color: 'var(--series-1)', points: pts.map((p) => ({ d: p.d, v: p.tdee })) },
+        ...(hasWatch ? [{ key: 'w', label: 'Apple Watch', color: 'var(--info)', dashed: true, points: watch }] : []),
+        { key: 'i', label: 'Intake', color: 'var(--text-3)', type: 'dots', points: intake },
       ]} />
       <${RangePicker} value=${range} onChange=${setRange} all />
     </div>`}
@@ -208,7 +208,7 @@ export function GoalProgress() {
   const nowW = basis === 'trend' ? cur?.trend : s.weights[Object.keys(s.weights).sort().pop()];
   const eta = goalEta(s);
   return html`<div class="screen">
-    <${Header} backTo="/dash" title="Goal Progress" />
+    <${Header} backTo="/dash" title="Goal progress" />
     <${Seg} options=${[['trend', 'Trend weight'], ['scale', 'Scale weight']]} value=${basis} onChange=${setBasis} />
     <div class="card mt16 goal-hero">
       <div class="gh-row">
@@ -231,7 +231,7 @@ export function GoalProgress() {
             <span class="wf-v num">${signed(w.change)}</span></div>`;
         })}
       </div>
-      <div class="legend mt12"><span><i class="swatch" style="background:var(--good)"></i>Toward goal</span><span><i class="swatch" style="background:#8f8fa3"></i>Away from goal</span></div>`
+      <div class="legend mt12"><span><i class="swatch" style="background:var(--good)"></i>Toward goal</span><span><i class="swatch" style="background:var(--text-3)"></i>Away from goal</span></div>`
         : html`<div class="empty small">Weekly changes appear after your first full week.</div>`}
     </div>
     <p class="footnote">Weeks that go the wrong way are normal, especially around travel, hard training and the menstrual cycle. What matters is the direction over a month or more.</p>
@@ -284,7 +284,7 @@ export function Habit() {
       </div>
       <div class="legend mt12">
         <span><i class="swatch" style="background:var(--good)"></i>${kind === 'weigh' ? 'Weighed in' : 'Complete'}</span>
-        ${kind === 'food' && html`<span><i class="swatch" style="background:var(--warn)"></i>Partial</span><span><i class="swatch" style="background:#5aa9ff"></i>Fasted</span>`}
+        ${kind === 'food' && html`<span><i class="swatch" style="background:var(--warn)"></i>Partial</span><span><i class="swatch" style="background:var(--info)"></i>Fasted</span>`}
         <span><i class="swatch" style="background:var(--surface-3)"></i>Not logged</span>
       </div>
       <p class="small muted mt12" style="margin:12px 0 0">${done} of ${elapsed} days this month.</p>
@@ -297,12 +297,12 @@ export function Habit() {
 
 // ---------- Daily metrics: steps, watch calories, sleep, water, heart ----------
 const METRIC_CFG = {
-  steps: { title: 'Steps', get: (r) => r.steps, unit: '', color: '#34c68e', bars: true, note: 'Steps count for the day they happened, so the Morning Check-In saves them on yesterday.' },
-  watchKcal: { title: 'Watch Calories', get: (r) => watchKcal(r), unit: ' cal', color: '#ff8a4c', bars: true, note: 'Active plus resting energy from Apple Health, saved on the day they happened. Forge compares them with your own normal and never adds them to your targets.' },
-  water: { title: 'Water', get: (r) => r.water, unit: ' oz', color: '#2ea3ec', bars: true },
-  sleep: { title: 'Sleep', get: (r) => r.sleep, unit: ' h', color: '#7d8cff', bars: true, f: (v) => fmt(v, 1) },
-  rhr: { title: 'Resting Heart Rate', get: (r) => r.rhr, unit: ' bpm', color: '#ff6b8b' },
-  hrv: { title: 'HRV', get: (r) => r.hrv, unit: ' ms', color: '#34c68e' },
+  steps: { title: 'Steps', get: (r) => r.steps, unit: '', color: 'var(--series-1)', bars: true, note: 'Steps count for the day they happened, so the Morning Check-In saves them on yesterday.' },
+  watchKcal: { title: 'Watch Calories', get: (r) => watchKcal(r), unit: ' cal', color: 'var(--series-1)', bars: true, note: 'Active plus resting energy from Apple Health, saved on the day they happened. Forge compares them with your own normal and never adds them to your targets.' },
+  water: { title: 'Water', get: (r) => r.water, unit: ' oz', color: 'var(--series-1)', bars: true },
+  sleep: { title: 'Sleep', get: (r) => r.sleep, unit: ' h', color: 'var(--series-1)', bars: true, f: (v) => fmt(v, 1) },
+  rhr: { title: 'Resting Heart Rate', get: (r) => r.rhr, unit: ' bpm', color: 'var(--series-1)' },
+  hrv: { title: 'HRV', get: (r) => r.hrv, unit: ' ms', color: 'var(--series-1)' },
 };
 export function Metric() {
   const s = useStore();
@@ -358,12 +358,12 @@ export function BodyFat() {
     toast('Body fat saved');
   };
   return html`<div class="screen">
-    <${Header} backTo="/dash" title="Body Fat" right=${html`<button class="icon-btn" aria-label="Add" onClick=${() => setAdding(true)}><${Icon} name="plus" /></button>`} />
+    <${Header} backTo="/dash" title="Body fat" right=${html`<button class="icon-btn" aria-label="Add" onClick=${() => setAdding(true)}><${Icon} name="plus" /></button>`} />
     <div class="stat-row">
       <${Stat} label="Latest" value=${bf ? `${fmt(bf.pct, 1)}%` : '—'} sub=${bf ? (bf.measured ? 'Measured' : 'Your onboarding estimate') : ''} />
       <${Stat} label="Lean mass" value=${bf && trendModel(s).length ? `${fmt(trendModel(s).slice(-1)[0].trend * (1 - bf.pct / 100), 0)} lb` : '—'} sub="Estimated" />
     </div>
-    ${pts.length > 0 && html`<div class="card"><${TimeChart} unit="%" yFmt=${(x) => fmt(x, 1)} height=${190} series=${[{ key: 'bf', label: 'Body fat', color: '#c9b8ff', points: pts }]} />
+    ${pts.length > 0 && html`<div class="card"><${TimeChart} unit="%" yFmt=${(x) => fmt(x, 1)} height=${190} series=${[{ key: 'bf', label: 'Body fat', color: 'var(--series-1)', points: pts }]} />
       <${RangePicker} value=${range} onChange=${setRange} all /></div>`}
     <p class="footnote">Smart scales and watches can be several points off, but they're useful for direction if you measure the same way each time. Forge uses body fat to estimate how much energy is in each pound you gain or lose, and for lean-mass protein targets.</p>
     ${adding && html`<${Sheet} open onClose=${() => setAdding(false)} title="Add body fat">

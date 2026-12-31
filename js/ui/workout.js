@@ -63,7 +63,7 @@ function RestTimer({ session, mutate }) {
   const total = session.restTotal || 120;
   const done = left <= 0;
   return html`<div class=${cls('timer-pill', done && 'done')} role="timer" aria-live="polite">
-    <${Rings} size=${52} stroke=${4} rings=${[{ pct: done ? 1 : left / total, color: done ? '#032b1c' : 'grad', track: done ? 'rgba(0,0,0,.15)' : undefined }]}>
+    <${Rings} size=${52} stroke=${4} rings=${[{ pct: done ? 1 : left / total, color: done ? 'var(--good)' : 'grad' }]}>
       <${Icon} name=${done ? 'bolt' : 'clock'} /><//>
     <div class="grow" style="min-width:0">
       <div class="time">${done ? 'Go' : fmtTime(left)}</div>

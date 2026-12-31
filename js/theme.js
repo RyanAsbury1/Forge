@@ -1,9 +1,9 @@
-// Appearance: Dark / Light / Match Phone, plus Forge's own accent palettes.
+// Appearance: Dark / Light / Match phone, plus Forge's own accent palettes.
 // The choice lives in settings.theme and is mirrored to localStorage so the
 // next launch paints the right colors before the data store has loaded.
 
 export const PALETTES = [
-  { id: 'graphite', name: 'Graphite', a: '#1e1e26', b: '#e8e8ee' },
+  { id: 'graphite', name: 'Graphite', a: '#1e1e26', b: '#ececf1' },
   { id: 'forge', name: 'Forge', a: '#5b3cf0', b: '#9c88ff' },
   { id: 'ember', name: 'Ember', a: '#d4451f', b: '#ff9b72' },
   { id: 'tide', name: 'Tide', a: '#1d74e5', b: '#74b4ff' },
@@ -11,8 +11,8 @@ export const PALETTES = [
   { id: 'orchid', name: 'Orchid', a: '#cf3b8c', b: '#ff8bc8' },
   { id: 'solar', name: 'Solar', a: '#e3a500', b: '#ffd45e' },
 ];
-export const MODES = [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match Phone']];
-export const PAGE_COLOR = { dark: '#07070a', light: '#f2f2f6' };
+export const MODES = [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match phone']];
+export const PAGE_COLOR = { dark: '#0a0a0c', light: '#f2f2f5' };
 const KEY = 'forge-theme';
 
 // ---- Custom color: derive the accent family from one picked color ----

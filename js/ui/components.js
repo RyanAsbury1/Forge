@@ -346,9 +346,11 @@ export function Sheet({ open, onClose, title, children, actions, panel }) {
 // options: [value, label] or [value, label, icon]
 export function Seg({ options, value, onChange, small }) {
   const icons = options.some((o) => o[2]);
-  return html`<div class=${cls('seg', icons && 'icons')} role="tablist">
+  const at = options.findIndex(([v]) => v === value);
+  return html`<div class=${cls('seg', icons && 'icons')} role="tablist" style=${`--n:${options.length};--i:${Math.max(0, at)}`}>
+    ${at >= 0 && html`<i class="seg-thumb" aria-hidden="true"></i>`}
     ${options.map(([v, label, icon]) => html`<button role="tab" aria-selected=${v === value}
-      class=${cls(v === value && 'on')} style=${small && !icons ? 'font-size:13px;padding:6px 4px;min-height:32px' : ''}
+      class=${cls(v === value && 'on')} style=${small && !icons ? 'min-height:32px' : ''}
       onClick=${() => { if (v !== value) haptic(); onChange(v); }}>${icon && html`<${Icon} name=${icon} />`}${label}</button>`)}
   </div>`;
 }
@@ -448,20 +450,19 @@ export function Bar({ value, max, color, thick }) {
 
 // ---- Rings ----
 let gradN = 0;
-// rings: [{ pct, color }] drawn outside-in. color may be 'grad' for the accent gradient.
+// rings: [{ pct, color }] drawn outside-in. color may be 'grad' for the accent.
 export function Rings({ size = 120, stroke = 10, gap = 4, rings, children, label }) {
   const id = useMemo(() => `rg${(gradN += 1)}`, []);
   const c = size / 2;
   return html`<div class="ring-wrap" style=${`width:${size}px;height:${size}px`} role=${label ? 'img' : undefined} aria-label=${label}>
     <svg viewBox=${`0 0 ${size} ${size}`} aria-hidden="true">
-      <defs><linearGradient id=${id} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8f78ff" /><stop offset="1" stop-color="#5b3cf0" /></linearGradient></defs>
       ${rings.map((r, i) => {
         const rad = c - stroke / 2 - i * (stroke + gap);
         const circ = 2 * Math.PI * rad;
         const pct = Math.max(0, Math.min(1, r.pct || 0));
-        const color = r.color === 'grad' ? `url(#${id})` : r.color;
+        const color = r.color === 'grad' ? 'var(--accent-2)' : r.color;
         return html`<g>
-          <circle cx=${c} cy=${c} r=${rad} fill="none" stroke=${r.track || 'var(--fill)'} stroke-width=${stroke} />
+          <circle cx=${c} cy=${c} r=${rad} fill="none" stroke=${r.track || 'var(--track)'} stroke-width=${stroke} />
           ${pct > 0 && html`<circle cx=${c} cy=${c} r=${rad} fill="none" stroke=${color} stroke-width=${stroke} stroke-linecap="round"
             stroke-dasharray=${`${circ * pct} ${circ}`} transform=${`rotate(-90 ${c} ${c})`} />`}
         </g>`;
@@ -586,7 +587,7 @@ const ICONS = {
 // filled: solid shape instead of an outline (stars, play, flame).
 export function Icon({ name, filled, size, label }) {
   return html`<svg viewBox="0 0 24 24" width=${size} height=${size} fill=${filled ? 'currentColor' : 'none'} stroke="currentColor"
-    stroke-width=${name === 'more' ? 3.6 : 2} stroke-linecap="round" stroke-linejoin="round"
+    stroke-width=${name === 'more' ? 3.4 : 1.8} stroke-linecap="round" stroke-linejoin="round"
     aria-hidden=${label ? undefined : 'true'} role=${label ? 'img' : undefined} aria-label=${label}><path d=${ICONS[name]} /></svg>`;
 }
 
@@ -650,39 +651,43 @@ const GLYPHS = {
   watch: html`<rect x="6" y="6" width="12" height="12" rx="3.6" /><path d="M8.5 6 9.3 2.5h5.4L15.5 6M8.5 18l.8 3.5h5.4l.8-3.5" opacity=".55" /><path d="M12 9.2V12l1.8 1.2" fill="none" stroke="#0b0b12" stroke-width="1.7" stroke-linecap="round" opacity=".55" />`,
   steps: html`<path d="M7.5 3c1.9 0 3 2.3 3 5.2 0 2.2-.8 3.8-1.2 5.3H5.4C5 12 4.5 10.4 4.5 8.2 4.5 5.3 5.6 3 7.5 3z" /><rect x="5.2" y="14.6" width="4.3" height="3.6" rx="1.8" /><path d="M16.5 7c1.9 0 3 2.3 3 5.2 0 2.2-.5 3.8-.9 5.3h-3.9c-.4-1.5-1.2-3.1-1.2-5.3 0-2.9 1.1-5.2 3-5.2z" opacity=".7" /><rect x="14.5" y="18.6" width="4.3" height="3.6" rx="1.8" opacity=".7" />`,
 };
+export const stateColor = (c) => (typeof c === 'string' && c.startsWith('var(') ? c : null);
 export function Glyph({ name, color, size, label }) {
-  return html`<svg viewBox="0 0 24 24" width=${size} height=${size} fill="currentColor" style=${color ? `color:${color}` : ''}
+  const c = stateColor(color);
+  return html`<svg viewBox="0 0 24 24" width=${size} height=${size} fill="currentColor" style=${c ? `color:${c}` : ''}
     aria-hidden=${label ? undefined : 'true'} role=${label ? 'img' : undefined} aria-label=${label}>${GLYPHS[name] || GLYPHS.target}</svg>`;
 }
 
-// Bottom tab bar: four tabs and a center + that opens Quick Log.
+// Tab bar icons: an outline at rest, filled when the tab is active.
+const TAB_ICONS = {
+  dash: html`<g class="lineon" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3.5" y="3.5" width="7" height="9" rx="1.6" /><rect x="13.5" y="3.5" width="7" height="5" rx="1.6" /><rect x="13.5" y="11.5" width="7" height="9" rx="1.6" /><rect x="3.5" y="15.5" width="7" height="5" rx="1.6" /></g>
+    <g class="fillon" fill="currentColor"><rect x="3.5" y="3.5" width="7" height="9" rx="1.6" /><rect x="13.5" y="3.5" width="7" height="5" rx="1.6" /><rect x="13.5" y="11.5" width="7" height="9" rx="1.6" /><rect x="3.5" y="15.5" width="7" height="5" rx="1.6" /></g>`,
+  food: html`<g class="lineon" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="18" r="1" /></g>
+    <g class="fillon" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M9.5 6h10.5M9.5 12h10.5M9.5 18h10.5" /><circle cx="4.5" cy="6" r="1.4" fill="currentColor" stroke="none" /><circle cx="4.5" cy="12" r="1.4" fill="currentColor" stroke="none" /><circle cx="4.5" cy="18" r="1.4" fill="currentColor" stroke="none" /></g>`,
+  strategy: html`<g class="lineon" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="1" fill="currentColor" /></g>
+    <g class="fillon"><circle cx="12" cy="12" r="9.4" fill="currentColor" /><circle cx="12" cy="12" r="5.2" fill="none" style="stroke:var(--page)" stroke-width="1.8" /><circle cx="12" cy="12" r="1.5" style="fill:var(--page)" /></g>`,
+  train: html`<g class="lineon" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M6.5 7v10M17.5 7v10M3.5 9.5v5M20.5 9.5v5M6.5 12h11" /></g>
+    <g class="fillon" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6.5 6.5v11M17.5 6.5v11M3.3 9.5v5M20.7 9.5v5M6.5 12h11" /></g>`,
+};
+
+// Bottom tab bar: five equal slots. The center one opens the Log sheet.
 export function Dock({ path, onPlus }) {
   const tab = ([p, icon, label, also = []]) => {
     const on = path.startsWith(p) || also.some((a) => path.startsWith(a));
     return html`<a href=${`#${p}`} class=${cls(on && 'on')} aria-current=${on ? 'page' : undefined}
       onClick=${(e) => {
         if (path === p) { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); } else haptic();
-      }}><${Glyph} name=${icon} /><span>${label}</span></a>`;
+      }}><svg class="tab-ic" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">${TAB_ICONS[icon]}</svg><span>${label}</span></a>`;
   };
   return html`<nav class="dock" aria-label="Main">
-    ${tab(['/dash', 'dashboard', 'Dashboard', ['/more', '/today']])}${tab(['/food', 'foodlog', 'Food Log'])}
-    <button class="dock-fab" aria-label="Shortcuts" onClick=${() => { haptic(); onPlus(); }}><${Icon} name="plus" /></button>
-    ${tab(['/strategy', 'strategy', 'Strategy'])}${tab(['/train', 'dumbbell', 'Train', ['/progress']])}
+    ${tab(['/dash', 'dash', 'Dashboard', ['/more', '/today']])}${tab(['/food', 'food', 'Food Log'])}
+    <button class="dock-log" aria-label="Log food, weight and more" onClick=${() => { haptic(); onPlus(); }}>
+      <span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></span></button>
+    ${tab(['/strategy', 'strategy', 'Strategy'])}${tab(['/train', 'train', 'Train', ['/progress']])}
   </nav>`;
 }
 
-// The food search bar that sits above the tab bar on Dashboard and Food Log, as a shortcut into the logger.
-export function LogBar({ date, time }) {
-  const q = `${date ? `&date=${date}` : ''}${time != null ? `&time=${time}` : ''}`;
-  return html`<div class="logbar" role="search">
-    <button class="lb-field" onClick=${() => { haptic(); go(`/log?tab=search&focus=1${q}`); }}>
-      <${Icon} name="search" /><span>Search for a food</span></button>
-    <button class="lb-btn" aria-label="Scan a barcode" onClick=${() => { haptic(); go(`/log?tab=scan${q}`); }}><${Icon} name="barcode" /></button>
-    <button class="lb-btn ai" aria-label="Log with AI" onClick=${() => { haptic(); go(`/log?tab=ai${q}`); }}><${Icon} name="ai" /></button>
-  </div>`;
-}
-
-// Root-screen title: a big condensed uppercase word with round buttons on the right.
+// Root-screen title: a date or context line over the screen name, compact actions on the right.
 export function PageHead({ title, over, right, onTitle }) {
   useEffect(() => { currentBack = null; });
   return html`<header class="pagehead">
@@ -700,7 +705,7 @@ export function Empty({ children, icon }) {
   return html`<div class="empty">${icon && html`<span class="li-icon"><${Icon} name=${icon} /></span>`}${children}</div>`;
 }
 
-// Section title with a colored glyph, as on Home ("Water", "Up Next").
+// Section title with an optional glyph.
 export function SecTitle({ glyph, color, children, right }) {
   return html`<div class="row between"><h2 class="sec-title">${glyph && html`<span class="ic"><${Glyph} name=${glyph} color=${color} /></span>`}${children}</h2>${right}</div>`;
 }

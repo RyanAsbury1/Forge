@@ -17,7 +17,7 @@ import { openSheet } from './checkin.js';
 function Delta({ v, unit = '', dp = 1, goodWhen }) {
   if (v == null) return null;
   const good = goodWhen == null ? null : goodWhen === 'down' ? v < 0 : v > 0;
-  return html`<span class="delta" style=${good == null ? '' : good ? 'color:var(--good-text)' : 'color:#ff9b8a'}>
+  return html`<span class="delta" style=${good == null ? '' : good ? 'color:var(--good-text)' : 'color:var(--bad)'}>
     <${Icon} name=${v >= 0 ? 'up' : 'down'} />${fmt(Math.abs(v), dp)}${unit}</span>`;
 }
 
@@ -33,9 +33,9 @@ function MetricRow({ label, value, delta, dp = 1, unit = '', lowerBetter, onClic
 import { TimeChart, RangePicker, inRange } from './charts.js';
 import { ExerciseInfoSheet, exerciseHistory } from './exercise.js';
 
-const BLUE = '#6a7bff';
-const LIGHT = '#a3a3b0';
-const GRAY = '#6f6f80';
+const BLUE = 'var(--series-1)';
+const LIGHT = 'var(--text-2)';
+const GRAY = 'var(--text-3)';
 
 export const MEASURES = [
   ['waist', 'Waist', 'in'], ['chest', 'Chest', 'in'], ['hips', 'Hips', 'in'], ['arm', 'Arm (flexed)', 'in'],
@@ -103,9 +103,9 @@ function WeightTab() {
     ]} />
     <${RangePicker} value=${range} onChange=${setRange} />
     <div class="row between" style="margin:22px 2px 10px"><h2 class="sec-title">Key Metrics</h2>
-      <button class="btn small" onClick=${() => openSheet('weight')}><${Icon} name="plus" />Weigh In</button></div>
+      <button class="btn small" onClick=${() => openSheet('weight')}><${Icon} name="plus" />Weigh in</button></div>
     <${MetricRow} label="Weekly change" value=${perWeek == null ? '–' : `${perWeek >= 0 ? '+' : '−'}${fmt(Math.abs(perWeek), 2)} lb`} />
-    ${on(s, 'bodyFat') && html`<${MetricRow} label="Body Fat" value=${bf.length ? `${fmt(bf[bf.length - 1].v, 1)}%` : '–'} delta=${changeOver(bf, 30)} unit="%" lowerBetter onClick=${() => openSheet('checkin')} />`}
+    ${on(s, 'bodyFat') && html`<${MetricRow} label="Body fat" value=${bf.length ? `${fmt(bf[bf.length - 1].v, 1)}%` : '–'} delta=${changeOver(bf, 30)} unit="%" lowerBetter onClick=${() => openSheet('checkin')} />`}
     ${on(s, 'vo2') && html`<${MetricRow} label="VO₂ Max" value=${vo2.length ? fmt(vo2[vo2.length - 1].v, 1) : '–'} delta=${changeOver(vo2, 30)} onClick=${() => openSheet('checkin')} />`}
     ${on(s, 'rhr') && html`<${MetricRow} label="Resting HR" value=${rhrNow == null ? '–' : `${Math.round(rhrNow)} bpm`} delta=${rhrNow != null && rhrPrev != null ? rhrNow - rhrPrev : null} dp=${0} lowerBetter onClick=${() => openSheet('checkin')} />`}
     <p class="footnote">The trend smooths out water and food swings, so judge progress by it, not by single weigh-ins. Body fat and VO₂ max compare with 30 days ago; resting HR with last week.</p>
@@ -132,8 +132,8 @@ function BodyComp() {
           <div><div class="mid-num">${lean.length ? fmt(lean[lean.length - 1].v, 1) : '–'}<span class="unit">lb</span></div><div class="tiny muted">Lean mass (trend × lean %)</div></div>
         </div>
         <${RangePicker} value=${range} onChange=${setRange} />
-        <div class="mt12"><${TimeChart} unit="%" yFmt=${(x) => fmt(x, 1)} height=${150} series=${[{ key: 'bf', label: 'Body fat', color: '#c9a6ff', area: true, points: inRange(bf.map((x) => ({ d: x.date, v: x.v })), range, end) }]} /></div>
-        ${lean.length > 1 && html`<${TimeChart} unit=" lb" yFmt=${(x) => fmt(x, 1)} height=${130} series=${[{ key: 'lean', label: 'Lean mass', color: '#34c68e', area: true, points: inRange(lean, range, end) }]} />`}`
+        <div class="mt12"><${TimeChart} unit="%" yFmt=${(x) => fmt(x, 1)} height=${150} series=${[{ key: 'bf', label: 'Body fat', color: 'var(--series-1)', area: true, points: inRange(bf.map((x) => ({ d: x.date, v: x.v })), range, end) }]} /></div>
+        ${lean.length > 1 && html`<${TimeChart} unit=" lb" yFmt=${(x) => fmt(x, 1)} height=${130} series=${[{ key: 'lean', label: 'Lean mass', color: 'var(--series-1)', area: true, points: inRange(lean, range, end) }]} />`}`
         : html`<${Empty} icon="target">Log body fat from a smart scale or DEXA in Morning Check-In to see body fat and lean mass here.</${Empty}>`}
     </div>` : ''}
     <div class="card rise">
@@ -172,7 +172,7 @@ function Nutrition() {
         <div class="right tiny muted">Started at<br/><b class="num" style="color:var(--text)">${fmt(exp.prior)}</b></div>
       </div>
       <${RangePicker} value=${range} onChange=${setRange} />
-      <div class="mt16"><${TimeChart} unit=" cal" series=${[{ key: 'e', label: 'Expenditure', color: '#8b6cff', area: true, points: ePts }]} /></div>
+      <div class="mt16"><${TimeChart} unit=" cal" series=${[{ key: 'e', label: 'Expenditure', color: 'var(--series-1)', area: true, points: ePts }]} /></div>
     </div>
     <div class="card rise">
       <div class="card-title"><h3>Intake vs target</h3></div>
@@ -239,12 +239,12 @@ function HealthMetrics() {
   const wk = (key) => [avgOf(s, key, addDays(t, -6), t), avgOf(s, key, addDays(t, -13), addDays(t, -7))];
   const cardioMin = (from, to) => (s.health?.cardio || []).filter((c) => c.date >= from && c.date <= to).reduce((a, c) => a + (c.minutes || 0), 0);
   const rows = [];
-  if (tr.steps || series(s, 'steps', addDays(t, -30)).length) { const [a, b] = wk('steps'); rows.push(['steps', 'Steps', a == null ? '–' : fmt(a), a != null && b != null ? a - b : null, 0, false, '#34c68e']); }
-  if (tr.sleep || series(s, 'sleep', addDays(t, -30)).length) { const [a, b] = wk('sleep'); rows.push(['sleep', 'Sleep', fmtH(a), a != null && b != null ? a - b : null, 1, false, '#7d8cff', ' h']); }
-  if (on(s, 'rhr')) { const [a, b] = wk('rhr'); rows.push(['rhr', 'Resting HR', a == null ? '–' : `${Math.round(a)} bpm`, a != null && b != null ? a - b : null, 0, true, '#ff6b8b']); }
-  if (on(s, 'hrv')) { const [a, b] = wk('hrv'); rows.push(['hrv', 'HRV', a == null ? '–' : `${Math.round(a)} ms`, a != null && b != null ? a - b : null, 0, false, '#34c68e']); }
-  if (on(s, 'vo2')) { const xs = datedSeries(s, 'vo2'); rows.push(['vo2', 'VO₂ Max', xs.length ? fmt(xs[xs.length - 1].v, 1) : '–', changeOver(xs, 30), 1, false, '#4fc3ff']); }
-  if (on(s, 'cardio')) { const a = cardioMin(addDays(t, -6), t); const b = cardioMin(addDays(t, -13), addDays(t, -7)); rows.push(['cardio', 'Cardio this week', `${fmt(a)} min`, a - b, 0, false, '#ff8a7a']); }
+  if (tr.steps || series(s, 'steps', addDays(t, -30)).length) { const [a, b] = wk('steps'); rows.push(['steps', 'Steps', a == null ? '–' : fmt(a), a != null && b != null ? a - b : null, 0, false, null]); }
+  if (tr.sleep || series(s, 'sleep', addDays(t, -30)).length) { const [a, b] = wk('sleep'); rows.push(['sleep', 'Sleep', fmtH(a), a != null && b != null ? a - b : null, 1, false, null, ' h']); }
+  if (on(s, 'rhr')) { const [a, b] = wk('rhr'); rows.push(['rhr', 'Resting HR', a == null ? '–' : `${Math.round(a)} bpm`, a != null && b != null ? a - b : null, 0, true, null]); }
+  if (on(s, 'hrv')) { const [a, b] = wk('hrv'); rows.push(['hrv', 'HRV', a == null ? '–' : `${Math.round(a)} ms`, a != null && b != null ? a - b : null, 0, false, null]); }
+  if (on(s, 'vo2')) { const xs = datedSeries(s, 'vo2'); rows.push(['vo2', 'VO₂ Max', xs.length ? fmt(xs[xs.length - 1].v, 1) : '–', changeOver(xs, 30), 1, false, null]); }
+  if (on(s, 'cardio')) { const a = cardioMin(addDays(t, -6), t); const b = cardioMin(addDays(t, -13), addDays(t, -7)); rows.push(['cardio', 'Cardio this week', `${fmt(a)} min`, a - b, 0, false, null]); }
   if (!rows.length) return null;
   const pointsFor = (key) => {
     if (key === 'vo2') return datedSeries(s, 'vo2').map((x) => ({ d: x.date, v: x.v }));
@@ -263,7 +263,7 @@ function HealthMetrics() {
       <${MetricRow} label=${label} value=${value} delta=${delta} dp=${dp} unit=${unit || ''} lowerBetter=${lowerBetter} onClick=${() => setOpen(open === key ? null : key)} />
       ${open === key && html`<div class="card" style="margin-top:-2px">
         <${TimeChart} height=${150} zero=${key === 'steps' || key === 'cardio'} yFmt=${(x) => (key === 'sleep' ? fmt(x, 1) : fmt(x))}
-          series=${[{ key, label, color, area: key !== 'cardio', type: key === 'cardio' ? 'bars' : undefined, points: inRange(pointsFor(key), range, t) }]} />
+          series=${[{ key, label, color: 'var(--series-1)', area: key !== 'cardio', type: key === 'cardio' ? 'bars' : undefined, points: inRange(pointsFor(key), range, t) }]} />
         <${RangePicker} value=${range} onChange=${setRange} />
         ${key === 'cardio' && html`<button class="btn small mt12" onClick=${() => openSheet('cardio')}><${Icon} name="plus" />Log cardio</button>`}
       </div>`}`)}

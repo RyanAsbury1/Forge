@@ -12,7 +12,7 @@ import {
 } from '../nutrition/foods.js';
 import { estimateMeal, readLabel, blobToDataUrl } from '../nutrition/ai.js';
 import {
-  PageHead, RoundBtn, LogBar, Sheet, Field, NumInput, Icon, Glyph, Empty, go, back, toast, parseRoute, resizeImage,
+  PageHead, RoundBtn, Sheet, Field, NumInput, Icon, Glyph, Empty, go, back, toast, parseRoute, resizeImage,
 } from './components.js';
 import {
   FoodSheet, QuickAddSheet, Scanner, ResultRow, FoodAvatar, SaveMealSheet, findFood, nowMinutes, fmtClock, TIME_OPTIONS, setLabelDraft,
@@ -22,25 +22,53 @@ import { hideKcal } from './dashboard.js';
 
 const DAY3 = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const pf = (n) => `P ${fmt(n.protein)} · F ${fmt(n.fat)} · C ${fmt(n.carbs)}`;
-const qtyLabel = (e) => (e.quick ? 'Quick add' : e.source === 'ai' ? (e.servingLabel || 'AI estimate') : `${Math.round((e.qty || 0) * 100) / 100} × ${e.servingLabel}`);
+// "80 g", "1 medium", "2 × 1 cup"
+const qtyLabel = (e) => {
+  if (e.quick) return 'Quick add';
+  if (e.source === 'ai') return e.servingLabel || 'AI estimate';
+  const q = Math.round((e.qty || 0) * 100) / 100;
+  if (['g', 'ml', 'oz', 'fl oz'].includes(e.servingLabel)) return `${q} ${e.servingLabel}`;
+  return q === 1 ? e.servingLabel : `${q} × ${e.servingLabel}`;
+};
 
-// ---------- Macro summary row ----------
+// ---------- Day totals ----------
 export function MacroSummary({ s, date, extra }) {
   const tg = targetsOn(s, date);
   const e = entryTotals([...(s.foodLog[date] || []), ...(extra || [])]);
-  const rows = [['kcal', 'Calories', 'var(--accent-2)', ''], ['protein', 'Protein', 'var(--protein)', 'g'], ['fat', 'Fat', 'var(--fat)', 'g'], ['carbs', 'Carbs', 'var(--carbs)', 'g']]
+  const rows = [['kcal', 'Calories', 'var(--text)', ''], ['protein', 'Protein', 'var(--protein)', 'g'], ['fat', 'Fat', 'var(--fat)', 'g'], ['carbs', 'Carbs', 'var(--carbs)', 'g']]
     .filter(([k]) => k !== 'kcal' || !hideKcal(s));
-  return html`<div class="msum">${rows.map(([k, l, c, u]) => {
+  return html`<div class=${cls('msum', rows.length === 3 && 'three')}>${rows.map(([k, l, c, u]) => {
     const t = tg?.[k] || 0;
     const v = e[k] || 0;
     const over = t && v > t * 1.05;
-    return html`<div class="ms">
-      <div class="ms-l"><i class="dot" style=${`background:${c}`}></i>${l}</div>
-      <div class="ms-v num">${fmt(v)}<small>/${fmt(t)}${u}</small></div>
+    return html`<div class="ms" aria-label=${`${l}: ${fmt(v)}${u ? ' g' : ''} of ${fmt(t)}${u ? ' g' : ''}`}>
+      <div class="ms-l">${l}</div>
+      <div class="ms-v num">${fmt(v)}${u && html`<small> ${u}</small>`}</div>
       <div class="ms-bar"><i style=${`width:${t ? Math.min(100, (v / t) * 100) : 0}%;background:${over ? 'var(--over)' : c}`}></i></div>
+      <div class=${cls('ms-of', over && 'over')}>of ${fmt(t)}</div>
     </div>`;
   })}</div>`;
 }
+// "1,290 cal left · 48 g protein to go"
+function leftLine(s, date) {
+  const tg = targetsOn(s, date);
+  if (!tg) return null;
+  const e = entryTotals(s.foodLog[date]);
+  const kc = Math.round(tg.kcal - e.kcal);
+  const pr = Math.round(tg.protein - e.protein);
+  const parts = [
+    !hideKcal(s) && (kc >= 0 ? `${fmt(kc)} cal left` : `${fmt(-kc)} cal over`),
+    pr > 0 ? `${fmt(pr)} g protein to go` : 'Protein target met',
+  ].filter(Boolean);
+  return parts.join(' · ');
+}
+const copyDay = (s, from, to) => {
+  const prev = s.foodLog[from] || [];
+  if (!prev.length) { toast('Nothing logged that day'); return false; }
+  update((st) => { st.foodLog[to] = [...(st.foodLog[to] || []), ...prev.map((e) => ({ ...e, id: uid(), t: Date.now() }))]; });
+  toast(`Copied ${prev.length} item${prev.length === 1 ? '' : 's'}`);
+  return true;
+};
 
 // ---------- Week strip ----------
 function WeekPills({ s, date, onPick }) {
@@ -76,13 +104,7 @@ function DayMenu({ s, date, onClose }) {
     if (cur.has(k)) cur.delete(k); else cur.add(k);
     if (cur.size) st.context[date] = [...cur]; else delete st.context[date];
   });
-  const copyFrom = (from) => {
-    const prev = s.foodLog[from] || [];
-    if (!prev.length) { toast('Nothing logged that day'); return; }
-    update((st) => { st.foodLog[date] = [...(st.foodLog[date] || []), ...prev.map((e) => ({ ...e, id: uid(), t: Date.now() }))]; });
-    toast(`Copied ${prev.length} item${prev.length === 1 ? '' : 's'}`);
-    onClose();
-  };
+  const copyFrom = (from) => { if (copyDay(s, from, date)) onClose(); };
   if (saving) return html`<${SaveMealSheet} items=${entries} defaultName=${`Meals ${fmtDate(date, { noRelative: true })}`} onClose=${onClose} />`;
   const opts = [[null, 'Automatic', 'Forge checks whether the day looks complete'], ['complete', 'Complete', 'Everything you ate is logged'], ['partial', 'Incomplete', 'Something’s missing, so leave this day out'], ['fasted', 'Fasted', 'You ate nothing on purpose']];
   return html`<${Sheet} open onClose=${onClose} title=${fmtDate(date)}>
@@ -110,6 +132,18 @@ function DayMenu({ s, date, onClose }) {
 }
 
 // ---------- Food Log ----------
+// What the day is, for the status button. Tapping it opens the day menu.
+function dayStatus(s, date, info) {
+  const n = (s.foodLog[date] || []).length;
+  return {
+    open: n ? ['In progress', 'part'] : ['Not started', 'none'],
+    complete: ['Complete', 'ok'],
+    fasted: ['Fasted', 'fast'],
+    partial: ['Incomplete', 'part'],
+    suspect: ['Looks incomplete', 'part'],
+    unlogged: ['Not logged', 'none'],
+  }[info.status] || ['Day options', 'none'];
+}
 export function FoodLog() {
   const s = useStore();
   const { params } = parseRoute();
@@ -119,14 +153,15 @@ export function FoodLog() {
   const entries = [...(s.foodLog[date] || [])].sort((a, b) => (a.time ?? 0) - (b.time ?? 0) || a.t - b.t);
   const [editing, setEditing] = useState(null);
   const [menu, setMenu] = useState(false);
+  const [saving, setSaving] = useState(false);
   const nowRef = useRef(null);
-  const start = Math.min(s.settings.dayStart ?? 6, ...entries.map((e) => Math.floor((e.time ?? 0) / 60)));
-  const hours = Array.from({ length: 24 - start }, (_, i) => start + i);
-  const curHour = new Date().getHours();
+  const isToday = date === t;
+  const nowMin = nowMinutes();
   const info = dayInfo(s, date, refRmr(s));
   const tags = s.context?.[date] || [];
+  const [stText, stDot] = dayStatus(s, date, info);
   useEffect(() => {
-    if (date === t && nowRef.current && !params.date) nowRef.current.scrollIntoView({ block: 'center' });
+    if (isToday && nowRef.current && !params.date && entries.length > 10) nowRef.current.scrollIntoView({ block: 'center' });
   }, [date]);
   const open = (e) => {
     if (e.quick || e.source === 'ai' || !e.foodId) { setEditing({ quick: e }); return; }
@@ -134,40 +169,59 @@ export function FoodLog() {
     if (!food) { setEditing({ quick: e }); return; }
     setEditing({ food, entry: e });
   };
-  const title = date === t ? 'Today' : date === addDays(t, -1) ? 'Yesterday' : parseYmd(date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const statusText = { complete: 'Complete', partial: 'Incomplete (left out)', fasted: 'Fasted', suspect: 'Looks incomplete (left out)', unlogged: 'Not logged', open: null }[info.status];
-  return html`<div class="screen with-logbar">
-    <${PageHead} title=${title} right=${html`
-      <label class="round-btn" aria-label="Pick a date"><${Icon} name="calendar" /><input type="date" class="hidden-date" value=${date} max=${t} onChange=${(e) => e.target.value && setDate(e.target.value)} /></label>
-      <${RoundBtn} icon="dots" label="Day options" onClick=${() => setMenu(true)} />`} />
+  const over = isToday ? 'Today' : date === addDays(t, -1) ? 'Yesterday' : parseYmd(date).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  // Only hours with food get a row. Today also gets a Now marker with the add button beside it.
+  const hours = [...new Set(entries.map((e) => Math.floor((e.time ?? 720) / 60)))];
+  const lastMin = entries.length ? (entries[entries.length - 1].time ?? 720) : null;
+  const addAt = isToday ? null : Math.min(23 * 60, lastMin != null ? (Math.floor(lastMin / 60) + 1) * 60 : 12 * 60);
+  const addRow = html`<button class="tl-add" onClick=${() => go(`/log?date=${date}${addAt != null ? `&time=${addAt}` : ''}`)}>
+    <${Icon} name="plus" />${isToday ? 'Add food now' : `Add food at ${fmtClock(addAt)}`}</button>`;
+  const nowRow = html`<div class="tl-now" ref=${nowRef} aria-label=${`Now, ${fmtClock(nowMin)}`}><span>Now</span><i></i></div>`;
+  const group = (h) => {
+    const list = entries.filter((e) => Math.floor((e.time ?? 720) / 60) === h);
+    return html`<div class="tl-hour" key=${h}>
+      <div class="tl-time">${fmtClock(h * 60)}</div>
+      <div class="tl-body">${list.map((e) => html`<button class="tl-entry" onClick=${() => open(e)}>
+        <span class="te-main">
+          <span class="te-n ellipsis">${e.name}${e.source === 'ai' ? html` <span class="tag">AI</span>` : ''}</span>
+          <span class="te-s ellipsis">${qtyLabel(e)} · ${fmtClock(e.time ?? 720)}</span>
+        </span>
+        <span class="te-r">
+          ${!hideKcal(s) && html`<span class="te-k">${fmt(e.n.kcal)}</span>`}
+          <span class="te-m">${pf(e.n)}</span>
+        </span>
+      </button>`)}</div>
+    </div>`;
+  };
+  const past = isToday ? hours.filter((h) => h * 60 <= nowMin) : hours;
+  const later = isToday ? hours.filter((h) => h * 60 > nowMin) : [];
+  const left = entries.length ? leftLine(s, date) : null;
+  return html`<div class="screen foodlog">
+    <${PageHead} over=${over} title="Food Log" right=${html`
+      <button class="status-btn" onClick=${() => setMenu(true)} aria-label=${`Day status: ${stText}. Day options`}><i class=${cls('sdot', stDot)}></i>${stText}</button>
+      <label class="round-btn" aria-label="Pick a date"><${Icon} name="calendar" /><input type="date" class="hidden-date" value=${date} max=${t} onChange=${(e) => e.target.value && setDate(e.target.value)} /></label>`} />
     <${WeekPills} s=${s} date=${date} onPick=${setDate} />
-    <div class="card tight msum-card"><${MacroSummary} s=${s} date=${date} /></div>
-    ${(date < t && statusText) || tags.length ? html`<button class="day-status" onClick=${() => setMenu(true)}>
-      ${date < t && statusText && html`<span class=${cls('ds', info.status)}>${statusText}</span>`}
+    <div class="card msum-card"><${MacroSummary} s=${s} date=${date} /></div>
+    ${left && html`<p class="fl-left">${left}</p>`}
+    ${tags.length > 0 && html`<button class="day-status" onClick=${() => setMenu(true)} aria-label="Day tags">
       ${tags.map((k) => html`<span class="ds tag">${CONTEXT_TAGS.find((x) => x[0] === k)?.[1]}</span>`)}
-      <${Icon} name="right" /></button>` : null}
+      <${Icon} name="right" /></button>`}
     <div class="hourline">
-      ${hours.map((h) => {
-        const list = entries.filter((e) => Math.floor((e.time ?? 720) / 60) === h);
-        const isNow = date === t && h === curHour;
-        return html`<div class=${cls('tl-hour', list.length && 'has', isNow && 'now')} ref=${isNow ? nowRef : null}>
-          <div class="tl-time">${fmtClock(h * 60)}</div>
-          <div class="tl-body">
-            ${list.map((e) => html`<button class="tl-entry" onClick=${() => open(e)}>
-              <${FoodAvatar} name=${e.name} n=${e.n} />
-              <div class="grow" style="min-width:0"><div class="ellipsis te-n">${e.name}${e.source === 'ai' ? html` <span class="tag">AI</span>` : ''}</div>
-                <div class="te-s ellipsis">${qtyLabel(e)} · ${pf(e.n)}</div></div>
-              ${!hideKcal(s) && html`<div class="te-k num">${fmt(e.n.kcal)}</div>`}
-            </button>`)}
-          </div>
-          <button class="tl-add" aria-label=${`Log food at ${fmtClock(h * 60)}`} onClick=${() => go(`/log?date=${date}&time=${h * 60}`)}><${Icon} name="plus" /></button>
-        </div>`;
-      })}
+      ${!entries.length && html`<p class="tl-empty">${isToday ? 'Nothing logged yet today.' : 'Nothing logged this day.'}</p>`}
+      ${past.map(group)}
+      ${isToday && nowRow}
+      ${isToday && addRow}
+      ${later.map(group)}
+      ${!isToday && addRow}
+    </div>
+    <div class="fl-actions">
+      <button class="btn" onClick=${() => copyDay(s, addDays(date, -1), date)}><${Icon} name="copy" />${isToday ? 'Copy yesterday' : 'Copy the day before'}</button>
+      <button class="btn" disabled=${!entries.length} onClick=${() => setSaving(true)}><${Icon} name="bookmark" />Save as meal</button>
     </div>
     ${editing?.food && html`<${FoodSheet} open food=${editing.food} initial=${editing.entry} mode=${{ type: 'edit', date, entryId: editing.entry.id }} onClose=${() => setEditing(null)} />`}
     ${editing?.quick && html`<${QuickAddSheet} open date=${date} entry=${editing.quick} onClose=${() => setEditing(null)} />`}
     ${menu && html`<${DayMenu} s=${s} date=${date} onClose=${() => setMenu(false)} />`}
-    <${LogBar} date=${date} />
+    ${saving && html`<${SaveMealSheet} items=${entries} defaultName=${`Meals ${fmtDate(date, { noRelative: true })}`} onClose=${() => setSaving(false)} />`}
   </div>`;
 }
 
@@ -234,12 +288,12 @@ export function Logger() {
       ${!hideKcal(s) && html`<span class="pill num">${fmt(have.kcal)} / ${fmt(tg?.kcal || 0)}</span>`}
       <button class=${cls('pill basket-pill', b.length && 'full')} onClick=${() => setShowBasket(true)} aria-label=${`Basket, ${b.length} foods`}><${Icon} name="basket" /><span class="num">${b.length}</span></button>
     </header>
-    <div class="lg-tabs" role="tablist">${TABS.map(([k, l, ic]) => html`<button role="tab" aria-selected=${tab === k} class=${tab === k ? 'on' : ''} onClick=${() => { haptic(); setTab(k); }}>
+    <div class="lg-tabs" role="tablist" style=${`--n:${TABS.length};--i:${Math.max(0, TABS.findIndex((x) => x[0] === tab))}`}><i class="seg-thumb" aria-hidden="true"></i>${TABS.map(([k, l, ic]) => html`<button role="tab" aria-selected=${tab === k} class=${tab === k ? 'on' : ''} onClick=${() => { haptic(); setTab(k); }}>
       <${Icon} name=${ic} /><span>${l}</span></button>`)}</div>
     <div class="lg-body">
       ${tab === 'search' && html`<${SearchTab} s=${s} time=${time} onPick=${pick} focus=${params.focus === '1'} />`}
-      ${tab === 'scan' && html`<${ScanTab} s=${s} date=${date} time=${time} onPick=${pick} />`}
-      ${tab === 'ai' && html`<${AiTab} s=${s} time=${time} />`}
+      ${tab === 'scan' && html`<${ScanTab} s=${s} date=${date} time=${time} onPick=${pick} initial=${params.mode === 'label' ? 'label' : 'barcode'} />`}
+      ${tab === 'ai' && html`<${AiTab} s=${s} time=${time} initial=${params.mode === 'snap' ? 'snap' : 'describe'} />`}
       ${tab === 'quick' && html`<${QuickTab} time=${time} />`}
       ${tab === 'library' && html`<${LibraryTab} s=${s} date=${date} time=${time} onPick=${pick} initial=${params.lib} />`}
     </div>
@@ -303,8 +357,8 @@ function SearchTab({ s, time, onPick, focus }) {
   </div>`;
 }
 
-function ScanTab({ s, date, time, onPick }) {
-  const [mode, setMode] = useState('barcode');
+function ScanTab({ s, date, time, onPick, initial = 'barcode' }) {
+  const [mode, setMode] = useState(initial);
   const [msg, setMsg] = useState(null);
   const [key, setKey] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -330,7 +384,7 @@ function ScanTab({ s, date, time, onPick }) {
     setBusy(false);
   };
   return html`<div>
-    <div class="seg mb16" role="tablist">${[['barcode', 'Barcode'], ['label', 'Nutrition label']].map(([k, l]) => html`<button role="tab" aria-selected=${mode === k} class=${mode === k ? 'on' : ''} onClick=${() => setMode(k)}>${l}</button>`)}</div>
+    <div class="seg mb16" role="tablist" style=${`--n:2;--i:${mode === 'label' ? 1 : 0}`}><i class="seg-thumb" aria-hidden="true"></i>${[['barcode', 'Barcode'], ['label', 'Nutrition label']].map(([k, l]) => html`<button role="tab" aria-selected=${mode === k} class=${mode === k ? 'on' : ''} onClick=${() => setMode(k)}>${l}</button>`)}</div>
     ${mode === 'barcode' && html`${!msg && html`<${Scanner} key=${key} onCode=${onCode} />`}
       ${msg && html`<div class="notice small">${msg}</div><button class="btn block" onClick=${() => { setMsg(null); setKey(key + 1); }}>Scan again</button>`}`}
     ${mode === 'label' && html`<div class="card center">
@@ -347,8 +401,8 @@ function AiSetup() {
   return html`<div class="notice small">AI logging needs your OpenRouter key. Add it in <a href="#/more/ai">Settings → AI Food Logging</a>.</div>`;
 }
 
-function AiTab({ s, time }) {
-  const [mode, setMode] = useState('describe');
+function AiTab({ s, time, initial = 'describe' }) {
+  const [mode, setMode] = useState(initial);
   const [text, setText] = useState('');
   const [img, setImg] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -375,7 +429,7 @@ function AiTab({ s, time }) {
   const addAll = () => { for (const x of res.items) basket.push(toEntry(x)); setBasket([...basket]); toast(`Added ${res.items.length} to basket`); setRes(null); setText(''); setImg(null); };
   if (!s.settings.aiKey) return html`<div class="card center"><span class="big-glyph"><${Icon} name="ai" /></span><p class="muted">Describe a meal or snap a photo and AI estimates it.</p><${AiSetup} /></div>`;
   return html`<div>
-    <div class="seg mb16" role="tablist">${[['describe', 'Describe'], ['snap', 'Photo']].map(([k, l]) => html`<button role="tab" aria-selected=${mode === k} class=${mode === k ? 'on' : ''} onClick=${() => setMode(k)}>${l}</button>`)}</div>
+    <div class="seg mb16" role="tablist" style=${`--n:2;--i:${mode === 'snap' ? 1 : 0}`}><i class="seg-thumb" aria-hidden="true"></i>${[['describe', 'Describe'], ['snap', 'Photo']].map(([k, l]) => html`<button role="tab" aria-selected=${mode === k} class=${mode === k ? 'on' : ''} onClick=${() => setMode(k)}>${l}</button>`)}</div>
     ${mode === 'describe' && html`<div>
       <textarea class="input" rows="3" placeholder="e.g. 2 eggs scrambled in butter, 2 slices sourdough toast, black coffee" value=${text} onInput=${(e) => setText(e.target.value)}></textarea>
       <button class="btn primary block mt8" disabled=${busy} onClick=${() => run(null)}><${Icon} name="ai" />${busy ? 'Estimating…' : 'Estimate'}</button>
@@ -441,7 +495,7 @@ function LibraryTab({ s, date, time, onPick, initial }) {
   const logMeal = (m) => { for (const it of m.items) basket.push({ ...it, id: uid(), time, t: Date.now() }); setBasket([...basket]); toast(`Added ${m.name}`); };
   return html`<div>
     <div class="row between mb8">
-      <div class="seg grow" role="tablist">${[['foods', 'Foods'], ['recipes', 'Recipes'], ['meals', 'Meals'], ['favs', '♥']].map(([k, l]) => html`<button role="tab" aria-selected=${lib === k} class=${lib === k ? 'on' : ''} aria-label=${k === 'favs' ? 'Favorites' : undefined} onClick=${() => setLib(k)}>${l}</button>`)}</div>
+      <div class="seg grow" role="tablist" style=${`--n:4;--i:${Math.max(0, ['foods', 'recipes', 'meals', 'favs'].indexOf(lib))}`}><i class="seg-thumb" aria-hidden="true"></i>${[['foods', 'Foods'], ['recipes', 'Recipes'], ['meals', 'Meals'], ['favs', 'Favorites']].map(([k, l]) => html`<button role="tab" aria-selected=${lib === k} class=${lib === k ? 'on' : ''} aria-label=${k === 'favs' ? 'Favorites' : undefined} onClick=${() => setLib(k)}>${l}</button>`)}</div>
     </div>
     <div class="row between mb8">
       <button class="link-btn small" onClick=${() => setSort(sort === 'az' ? 'recent' : 'az')}><${Icon} name="sort" />${sort === 'az' ? 'A–Z' : 'Newest'}</button>
@@ -462,7 +516,7 @@ function LibraryTab({ s, date, time, onPick, initial }) {
         <button class="btn small primary" onClick=${() => logMeal(m)}>Add</button>
         <button class="icon-btn" aria-label=${`Delete ${m.name}`} onClick=${() => confirm(`Delete saved meal "${m.name}"?`) && update((st) => { delete st.savedMeals[m.id]; })}><${Icon} name="trash" /></button>
       </div>`;
-    })}</div>` : html`<${Empty} icon="bookmark">On the Food Log, use ⋯ → Save all as a meal to reuse a day’s foods.</${Empty}>`)}
+    })}</div>` : html`<${Empty} icon="bookmark">On the Food Log, tap Save as meal to reuse a day’s foods.</${Empty}>`)}
   </div>`;
 }
 

@@ -105,7 +105,7 @@ export function CheckInSheet({ open, onClose, date: d0 }) {
     onClose();
   };
   const lastVo2 = latestDated(s, 'vo2');
-  return html`<${Sheet} open=${open} onClose=${onClose} title="Morning Check-In">
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Morning check-in">
     <p class="small muted" style="margin:-2px 0 14px">${date === t ? 'How did you wake up?' : fmtDate(date, { noRelative: true })} Fill in what you have. Every field is optional.</p>
     <button class="btn block mb16" onClick=${paste}><${Glyph} name="apple" />Paste from Apple Health</button>
     ${pasteBox && html`<div class="card inner mb16">
@@ -207,7 +207,7 @@ export function CardioSheet({ open, onClose }) {
     onClose();
   };
   const label = (k) => CARDIO_TYPES.find(([v]) => v === k)?.[1] || k;
-  return html`<${Sheet} open=${open} onClose=${onClose} title="Log Cardio">
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Log cardio">
     <${Field} label="Type"><${Picker} value=${type} options=${CARDIO_TYPES} onChange=${setType} ariaLabel="Cardio type" /></${Field}>
     <div class="grid2">
       <${Field} label="Minutes"><${NumInput} value=${minutes} onChange=${setMinutes} decimal=${false} suffix="min" autoFocus /></${Field}>

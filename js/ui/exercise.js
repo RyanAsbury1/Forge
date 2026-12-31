@@ -72,7 +72,7 @@ export function ExerciseInfoSheet({ exerciseId, onClose }) {
       <textarea class="input" value=${note} onInput=${(e) => update((st) => { st.training.exerciseNotes[exerciseId] = e.target.value; })} placeholder="e.g. Seat 4, pin 7"></textarea>
     </${Field}>
     ${hist.length > 0 && html`<h3>History</h3>
-      ${hist.length > 1 && html`<${TimeChart} height=${140} series=${[{ key: 'e1', label: 'Estimated 1-rep max', color: '#7b9bff', area: true, points: hist.filter((h) => !h.isDeload).map((h) => ({ d: h.date, v: Math.round(h.best) })) }]} unit=" lb" />`}
+      ${hist.length > 1 && html`<${TimeChart} height=${140} series=${[{ key: 'e1', label: 'Estimated 1-rep max', color: 'var(--series-1)', area: true, points: hist.filter((h) => !h.isDeload).map((h) => ({ d: h.date, v: Math.round(h.best) })) }]} unit=" lb" />`}
       <table class="data mt8"><thead><tr><th>Date</th><th>Sets (lb × reps)</th></tr></thead><tbody>
         ${hist.slice(-8).reverse().map((h) => html`<tr><td>${fmtShort(h.date)}${h.isDeload ? ' (deload)' : ''}</td>
           <td style="text-align:right">${h.sets.map((x) => `${fmt(x.w || 0, 1)}×${x.reps}`).join(', ')}</td></tr>`)}

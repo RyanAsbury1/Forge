@@ -88,16 +88,15 @@ function WeeklyVolume({ meso, week }) {
   const ms = Object.keys(plan).filter((m) => plan[m] > 0).sort((a, b) => plan[b] - plan[a]);
   if (!ms.length) return null;
   const max = Math.max(...ms.map((m) => plan[m]));
-  const top = ms.slice(0, 2);
   return html`<div class="card rise">
-    <h2 class="sec-title mb12">Weekly Volume</h2>
+    <div class="card-title"><h3>Weekly volume</h3><span class="small muted">Sets done of planned</span></div>
     <div class="vol-chart">
       <div class="vol-bars" role="img" aria-label=${ms.map((m) => `${MUSCLES[m]?.label}: ${done[m] || 0} of ${plan[m]} sets`).join('; ')}>
-        ${ms.slice(0, 8).map((m, i) => html`<div class=${cls('vb', i % 2 === 0 && 'teal')}>
-          <div class="stack" style=${`height:${Math.max(14, (plan[m] / max) * 82)}px`}><b style=${`height:${Math.min(100, ((done[m] || 0) / plan[m]) * 100)}%`}></b></div>
-          <span>${SHORT[m] || MUSCLES[m]?.label}</span></div>`)}
+        ${ms.slice(0, 8).map((m) => html`<div class="vb">
+          <div><div class="stack" style=${`width:${Math.max(12, (plan[m] / max) * 100)}%`}><b style=${`--w:${Math.min(100, ((done[m] || 0) / plan[m]) * 100)}%`}></b></div></div>
+          <span>${SHORT[m] || MUSCLES[m]?.label}</span>
+          <em>${done[m] || 0} / ${plan[m]}</em></div>`)}
       </div>
-      <div class="vol-legend">${top.map((m, i) => html`<div><b class=${i ? 'blue' : ''}>${done[m] || 0} / ${plan[m]} sets</b>${MUSCLES[m]?.label}</div>`)}</div>
     </div>
   </div>`;
 }
@@ -157,14 +156,14 @@ export function Train() {
       <${WeekHeader} s=${s} meso=${meso} ns=${ns} />
       <div class="card session-card rise">
         <span class="body-map"><${BodyMap} muscles=${muscles} height=${112} /></span>
-        <div class="lbl">Up Next Session</div>
+        <div class="lbl">Up next</div>
         <div class="nm" style="max-width:62%">${day.name}</div>
         <div class="mt">${isDeload ? 'Deload' : `${rirFor(meso, ns.week)} RIR`} • ~${Math.round(day.slots.length * 9 + 5)} min</div>
         <div class="mt" style="max-width:62%">${day.slots.length} exercises</div>
         ${rec?.status === 'low' && html`<div class="notice-amber mt12" style="margin-bottom:0"><span class="ic"><${Glyph} name="warning" /></span>
           <div><b>Recovery Low</b><div class="txt">Consider a lighter session today. ${rec.flags[0]?.text || ''}</div></div></div>`}
         <div class="row">
-          <button class="btn primary grow" onClick=${() => go('/train/workout')}>${ns.active ? 'Resume Workout' : 'Start Workout'}</button>
+          <button class="btn primary grow" onClick=${() => go('/train/workout')}>${ns.active ? 'Resume workout' : 'Start workout'}</button>
           ${!ns.active && html`<button class="btn" style="margin-top:16px" onClick=${() => confirm(`Skip ${day.name} this week? Next week's sets stay the same.`) && update((st) => skipSession(activeMeso(st), ns.week, ns.day))}>Skip</button>`}
         </div>
       </div>
@@ -177,8 +176,8 @@ export function Train() {
         <div class="mt16"><${TrainDaysField} s=${s} /></div></div>
       <div class="card rise"><div class="card-title"><h3>Week ${Math.min(ns.week, totalWeeks(meso))} volume vs. landmarks</h3><span class="tiny muted">sets per muscle</span></div><${VolumeSummary} meso=${meso} week=${ns.week} /></div>
       <div class="grid2 mb12">
-        <button class="btn" onClick=${() => go('/train/edit')}><${Icon} name="note" />Edit Routine</button>
-        <button class="btn danger" onClick=${() => confirm('End this mesocycle now? History is kept.') && update((st) => { activeMeso(st).status = 'complete'; refreshWeekIfUntouched(st); })}>End Block</button>
+        <button class="btn" onClick=${() => go('/train/edit')}><${Icon} name="note" />Edit routine</button>
+        <button class="btn danger" onClick=${() => confirm('End this mesocycle now? History is kept.') && update((st) => { activeMeso(st).status = 'complete'; refreshWeekIfUntouched(st); })}>End block</button>
       </div>`;
   }
 

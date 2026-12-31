@@ -81,16 +81,16 @@ export function HelmetArt({ size = 112 }) {
 }
 
 // ---- Muscle map: front and back figures, with the worked muscles lit up ----
-const ON = '#7b5cff';
-const OFF = '#272733';
-const SKIN = '#1b1b24';
+const ON = 'var(--accent-2)';
+const OFF = 'var(--track)';
+const SKIN = 'var(--surface-3)';
 const lit = (set, keys) => (keys.some((k) => set.has(k)) ? ON : OFF);
 function Figure({ set, back, x }) {
-  const L = (d, keys) => html`<path d=${d} fill=${lit(set, keys)} />`;
+  const L = (d, keys) => html`<path d=${d} style=${`fill:${lit(set, keys)}`} />`;
   const both = (d, keys) => html`${L(d, keys)}<g transform="translate(60 0) scale(-1 1)">${L(d, keys)}</g>`;
   return html`<g transform=${`translate(${x} 0)`}>
-    <circle cx="30" cy="9" r="7" fill=${SKIN} />
-    <path d="M26 15 h8 v5 h-8z" fill=${SKIN} />
+    <circle cx="30" cy="9" r="7" style=${`fill:${SKIN}`} />
+    <path d="M26 15 h8 v5 h-8z" style=${`fill:${SKIN}`} />
     ${both('M5 52 C3 60 4 66 6 70 L10 70 C11 64 11 58 10 52 Z', ['forearms'])}
     ${both('M24 122 C23 130 24 136 25 140 L22 141 C19 136 19 128 20 122 Z', [])}
     ${back ? html`

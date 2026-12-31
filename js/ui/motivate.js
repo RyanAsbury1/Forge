@@ -28,7 +28,7 @@ function QuestRow({ q, s }) {
     <div class="grow">
       <div class="qt">${q.title}${q.bonus && html`<span class="q-tag">Bonus</span>`}</div>
       ${q.sub && html`<div class="qs">${q.sub}</div>`}
-      ${q.goal > 1 && html`<${Bar} value=${Math.min(q.value, q.goal)} max=${q.goal} color=${q.done ? 'var(--good)' : '#8f78ff'} />`}
+      ${q.goal > 1 && html`<${Bar} value=${Math.min(q.value, q.goal)} max=${q.goal} color=${q.done ? 'var(--good)' : 'var(--text)'} />`}
       <div class="qp">${q.done ? 'Complete' : q.goal > 1 ? `${fmt(Math.min(q.value, q.goal))} / ${fmt(q.goal)}${q.unit ? ` ${q.unit}` : ''}` : 'Not yet'}</div>
     </div>
     ${q.done && html`<span class="qbox on" style="margin-top:2px"><${Icon} name="check" /></span>`}

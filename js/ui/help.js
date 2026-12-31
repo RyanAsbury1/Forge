@@ -83,7 +83,7 @@ export function HealthGuide({ compact }) {
     <h3>Use it each morning</h3>
     <ol>
       <li>Run <b>Forge Health</b> (add it to your Home Screen, the Action button, or Back Tap for one tap).</li>
-      <li>Open Forge → <b>+</b> → <b>Morning Check-In</b> → <b>Paste from Apple Health</b>, then <b>Save</b>.</li>
+      <li>Open Forge → <b>+</b> → <b>Morning check-in</b> → <b>Paste from Apple Health</b>, then <b>Save</b>.</li>
     </ol>
     <p class="small muted">Action names can differ slightly between iOS versions. Forge accepts values in any order, like <code>sleep=7.4 rhr=56</code>, and sleep in hours or minutes. The first time you paste, iPhone asks to allow it: tap <b>Allow Paste</b>. Nothing leaves your phone.</p>
     ${!compact && html`<div class="toggle-row card mt12" style="padding:12px 16px">
@@ -122,11 +122,11 @@ export function Help() {
     return html`<div class="screen"><${Header} title=${t[1]} backTo="" /><${C} /></div>`;
   }
   return html`<div class="screen">
-    <${Header} title="Help & Support" backTo="" />
+    <${Header} title="Help & support" backTo="" />
     ${TOPICS.map(([k, label, g, c]) => html`<button class="row-card" onClick=${() => go(`/more/help?topic=${k}`)}>
       <span class="rc-ic"><${Glyph} name=${g} color=${c} /></span><div class="grow rt">${label}</div><span class="chev"><${Icon} name="right" /></span></button>`)}
     <button class="row-card" onClick=${() => go('/more/about')}>
-      <span class="rc-ic"><${Glyph} name="help" color="#a3a3b0" /></span><div class="grow rt">How Forge Works</div><span class="chev"><${Icon} name="right" /></span></button>
+      <span class="rc-ic"><${Glyph} name="help" color="#a3a3b0" /></span><div class="grow rt">How Forge works</div><span class="chev"><${Icon} name="right" /></span></button>
     <p class="footnote mt12">Forge runs entirely on your phone. There's no account, support inbox or server that holds your data, so keep a backup.</p>
   </div>`;
 }

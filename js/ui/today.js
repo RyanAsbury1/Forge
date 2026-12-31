@@ -3,7 +3,7 @@ import {
 } from '../lib.js';
 import { update, useStore } from '../store.js';
 import {
-  entryTotals, expenditureSeries, trendSeries, dataQuality, goalEta, targetsOn,
+  entryTotals, expenditureSeries, trendSeries, dataQuality, goalEta, targetsOn, trendModel,
 } from '../nutrition/algo.js';
 import {
   nextSession, rirFor, deloadWeek, sessionKey, allSessions,
@@ -12,7 +12,7 @@ import {
   motivation, ghost, currentNote, weekStart, activeMesoOf,
 } from '../motivation.js';
 import {
-  healthDay, tracking, recoveryFor, fmtH, addWater,
+  healthDay, tracking, recoveryFor, fmtH, addWater, on,
 } from '../health.js';
 import {
   TopBar, Sheet, NumInput, Bar, Field, Icon, Glyph, Rings, Sparkline, SecTitle, go, toast,
@@ -30,7 +30,7 @@ export function WeightSheet({ open, onClose, date: initialDate }) {
     toast('Weight saved');
     onClose();
   };
-  return html`<${Sheet} open=${open} onClose=${onClose} title="Weigh In">
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Weigh in">
     <${Field} label="Date"><input class="input" type="date" value=${date} max=${today()}
       onChange=${(e) => { setDate(e.target.value); setW(s.weights[e.target.value] ?? null); }} /></${Field}>
     <${Field} label="Weight" hint="Best: first thing in the morning, after the bathroom, before food.">
@@ -116,23 +116,41 @@ export function WeekStrip({ s, selected, onPick }) {
 export function MorningCheckIn({ s, t }) {
   const row = healthDay(s, t);
   const w = s.weights[t];
-  const bits = [w != null && `${fmt(w, 1)} lb`, row.sleep != null && `${fmtH(row.sleep)} sleep`, row.energy != null && `energy ${row.energy}/5`].filter(Boolean);
-  const done = bits.length > 0;
-  return html`<button class=${cls('card checkin-card rise', !done && 'outline', done && 'done')} onClick=${() => openSheet('checkin')}>
-    <span class="ci-ic">${done ? html`<${Icon} name="check" />` : html`<${Glyph} name="sun" />`}</span>
-    <div class="grow">
-      <div class="rt">Morning Check-In</div>
-      <div class="rs">${done ? bits.join(' · ') : 'Tap to update your stats'}</div>
+  const tr = trendModel(s);
+  const trend = tr[tr.length - 1]?.trend;
+  const done = w != null || row.sleep != null || row.energy != null;
+  // Up to three supporting numbers under the weight: sleep and energy, then whatever else is tracked.
+  const strip = [
+    ['Sleep', row.sleep != null ? fmtH(row.sleep) : null, ''],
+    ['Energy', row.energy != null ? row.energy : null, ' / 5'],
+    on(s, 'rhr') && ['Resting HR', row.rhr ?? null, ' bpm'],
+    on(s, 'hrv') && ['HRV', row.hrv ?? null, ' ms'],
+    tracking(s).steps && ['Steps', row.steps != null ? fmt(row.steps) : null, ''],
+  ].filter(Boolean).slice(0, 3);
+  return html`<button class=${cls('card checkin-card rise', !done && 'outline', done && 'done')} onClick=${() => openSheet('checkin')}
+    aria-label=${done ? 'Morning check-in, done. Tap to edit.' : 'Morning check-in. Tap to log weight, sleep and energy.'}>
+    <div class="ci-top">
+      <span class="ci-ic" aria-hidden="true">${done ? html`<${Icon} name="check" />` : html`<${Icon} name="sun" />`}</span>
+      <div class="grow">
+        <div class="rt">Morning check-in</div>
+        <div class="rs">${done ? 'Logged today' : 'Weight, sleep and energy'}</div>
+      </div>
+      <div class="ci-w">
+        <span class="v">${w != null ? fmt(w, 1) : '–'}<small> lb</small></span>
+        ${trend != null && html`<span class="t">Trend ${fmt(trend, 1)}</span>`}
+      </div>
     </div>
-    <span class="chev"><${Icon} name="right" /></span>
+    ${strip.length > 0 && html`<div class="ci-strip" style=${strip.length < 3 ? `grid-template-columns:repeat(${strip.length},minmax(0,1fr))` : ''}>
+      ${strip.map(([k, v, u]) => html`<div><span class="k">${k}</span><span class="v">${v == null ? '–' : html`${v}<small>${u}</small>`}</span></div>`)}
+    </div>`}
   </button>`;
 }
 
 export function CoachCard({ s }) {
   const n = currentNote(s);
   return html`<button class="card coach-card rise" onClick=${() => go('/today/coach')}>
-    <span class="avatar"><${CoachArt} size=${78} /></span>
-    <div class="grow"><div class="ttl">Coach Note</div><div class="txt">${n.text}</div></div>
+    <span class="avatar"><${CoachArt} size=${40} /></span>
+    <div class="grow"><div class="ttl">Coach note</div><div class="txt">${n.text}</div></div>
   </button>`;
 }
 
@@ -213,15 +231,16 @@ export function QuestsCard({ s, m }) {
   const list = m.daily;
   if (!list.length) return null;
   const done = list.filter((q) => q.done).length;
-  return html`<div class="card quest-list rise">
-    <div class="row between"><h2 class="sec-title">Today's Quests</h2><span class="count-pill">${done} / ${list.length}</span></div>
-    <div class="mt8" style="border-top:1px solid var(--line)">
-      ${list.map((q) => html`<button class=${cls('qi', q.done && 'done')} style="width:100%;background:none;border:0;color:inherit;text-align:left" onClick=${questAction(q, s)}>
-        <span class=${cls('qbox', q.done && 'on')}>${q.done && html`<${Icon} name="check" />`}</span>
-        <div class="grow"><div class="qt">${q.title}</div>${!q.done && q.goal > 1 && html`<div class="qs num">${fmt(q.value)} / ${fmt(q.goal)}${q.unit ? ` ${q.unit}` : ''}</div>`}</div>
+  return html`<div class="card rise" style="padding-bottom:4px">
+    <div class="card-title"><h3>Today’s quests</h3><span class="small muted num">${done} of ${list.length}</span></div>
+    <div class="qrows">
+      ${list.map((q) => html`<button class=${cls('qrow', q.done && 'done')} onClick=${questAction(q, s)}>
+        <span class=${cls('qcheck', q.done && 'on')} aria-hidden="true">${q.done && html`<${Icon} name="check" />`}</span>
+        <span class="qt">${q.title}</span>
+        <span class="qp">${q.done ? 'Done' : q.goal > 1 ? `${fmt(q.value)} / ${fmt(q.goal)}${q.unit ? ` ${q.unit}` : ''}` : ''}</span>
       </button>`)}
     </div>
-    <button class="view-all" onClick=${() => go('/today/quests')}>View All <${Icon} name="arrow" /></button>
+    <button class="view-all" onClick=${() => go('/today/quests')}>All quests<${Icon} name="right" /></button>
   </div>`;
 }
 
@@ -229,37 +248,39 @@ export function UpNext({ s }) {
   const meso = activeMesoOf(s);
   const ns = meso ? nextSession(meso) : null;
   if (!meso) {
-    return html`<div class="card upnext rise">
-      <${SecTitle} glyph="dumbbell" color="#3fc4e8">Up Next<//>
-      <div class="un-name mt12">Build your first training block</div>
-      <div class="un-meta">Pick the muscles you want to grow most. Forge builds a mesocycle around them and progresses every set.</div>
-      <button class="btn primary block mt16" onClick=${() => go('/train/build')}>Build a Routine</button>
+    return html`<div class="card upnext stack rise">
+      <div class="un-text">
+        <span class="un-over">Training</span>
+        <span class="un-name">Build your first training block</span>
+        <span class="un-meta">Pick the muscles you want to grow most. Forge builds a mesocycle around them and progresses every set.</span>
+      </div>
+      <button class="btn primary" onClick=${() => go('/train/build')}>Build a routine</button>
     </div>`;
   }
   if (!ns) {
-    return html`<div class="card upnext rise"><${SecTitle} glyph="dumbbell" color="#3fc4e8">Up Next<//>
-      <div class="un-name mt12">${meso.name} is complete</div>
-      <div class="un-meta">Plan the next block from the Train tab. Your volume picks up where this one left off.</div>
-      <button class="btn block mt16" onClick=${() => go('/train')}>Plan the Next Mesocycle</button></div>`;
+    return html`<div class="card upnext stack rise">
+      <div class="un-text">
+        <span class="un-over">Block complete</span>
+        <span class="un-name">${meso.name} is complete</span>
+        <span class="un-meta">Plan the next block from the Train tab. Your volume picks up where this one left off.</span>
+      </div>
+      <button class="btn" onClick=${() => go('/train')}>Plan the next mesocycle</button>
+    </div>`;
   }
   const day = meso.days[ns.day];
   const deload = ns.week >= deloadWeek(meso);
-  const muscles = [...new Set(day.slots.map((x) => x.muscle))];
   // When you last did this same day (e.g. Lower B), in any block.
   const nameOf = (x) => s.training.mesocycles.find((m) => m.id === x.mesoId)?.days[x.day]?.name;
   const last = allSessions(s).filter((x) => x.status === 'done' && nameOf(x) === day.name).map((x) => x.date).sort().pop();
   const ago = last ? diffDays(last, today()) : null;
   return html`<div class="card upnext rise">
-    <${SecTitle} glyph="dumbbell" color="#3fc4e8">Up Next<//>
-    <div class="un-row">
-      <${BodyMap} muscles=${muscles} height=${92} />
-      <div class="grow">
-        <div class="un-name">${day.name}</div>
-        <div class="un-meta">${deload ? 'Deload' : `${rirFor(meso, ns.week)} RIR`} • ~${Math.round(day.slots.length * 9 + 5)} min<br />
-          ${ago == null ? `First ${day.name}` : `Last time: ${ago === 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`}`}</div>
-      </div>
+    <div class="un-text">
+      <span class="un-over">${ns.active ? 'In progress' : 'Up next'} · Week ${ns.week}, day ${ns.day + 1}</span>
+      <span class="un-name">${day.name}</span>
+      <span class="un-meta">${day.slots.length} exercises · ~${Math.round(day.slots.length * 9 + 5)} min · ${deload ? 'Deload' : `${rirFor(meso, ns.week)} RIR`}</span>
+      <span class="un-meta" style="color:var(--text-3)">${ago == null ? `First ${day.name}` : `Last time ${ago === 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`}`}</span>
     </div>
-    <button class="btn primary block" onClick=${() => go('/train/workout')}>${ns.active ? 'Resume Workout' : 'Start Workout'}</button>
+    <button class="btn primary" onClick=${() => go('/train/workout')}>${ns.active ? 'Resume' : 'Start'}</button>
   </div>`;
 }
 
@@ -268,7 +289,7 @@ export function RecoveryCard({ s, t }) {
   if (!r || r.status !== 'low') return null;
   return html`<button class="card amber recovery rise" onClick=${() => openSheet('checkin')}>
     <span class="ic"><${Glyph} name="warning" color="var(--warn)" /></span>
-    <div class="grow"><div class="ttl">Recovery Low</div><div class="txt">Consider a lighter session. ${r.flags[0]?.text || ''}</div></div>
+    <div class="grow"><div class="ttl">Recovery low</div><div class="txt">Consider a lighter session. ${r.flags[0]?.text || ''}</div></div>
   </button>`;
 }
 
@@ -286,23 +307,20 @@ export function GhostCard({ s }) {
       : html`<div class="gl even" style="font-size:15px;max-width:66%"><span class="muted">${m.c.start > addDays(today(), -30)
         ? `Your ghost appears once you have 30 days of history. ${30 - diffDays(m.c.start, today())} days to go.`
         : 'Log food and train this month to race your past self.'}</span></div>`}
-    <button class="btn soft block" onClick=${() => go('/today/ghost')}>View Details <${Icon} name="arrow" /></button>
+    <button class="btn soft block" onClick=${() => go('/today/ghost')}>View details<${Icon} name="right" /></button>
   </div>`;
 }
 
 export function StreaksCard({ m }) {
   const items = [
-    ['dumbbell', '#9a7bff', m.streaks.workouts.cur, 'Workouts', 'workouts in a row on schedule'],
-    ['drumstick', '#f2c224', m.streaks.protein.cur, 'Protein', 'days in a row hitting protein'],
-    ['logged', 'var(--good)', m.streaks.logging.cur, 'Logging', 'days in a row logged'],
-    ['shield', '#4aa3ff', m.shields, 'Shield', 'streak shields saved'],
+    [m.streaks.workouts.cur, 'Workouts', 'workouts in a row on schedule'],
+    [m.streaks.protein.cur, 'Protein', 'days in a row hitting protein'],
+    [m.streaks.logging.cur, 'Logging', 'days in a row logged'],
+    [m.shields, 'Shields', 'streak shields saved'],
   ];
-  return html`<div class="card rise">
-    <h2 class="sec-title">Streaks</h2>
-    <div class="streak-grid">
-      ${items.map(([g, color, v, k, aria]) => html`<button class="sg" onClick=${() => go('/today/quests?tab=streaks')} aria-label=${`${v} ${aria}`}>
-        <span class="fi"><${Glyph} name=${g} color=${color} /></span><span class="sv">${fmt(v)}</span><span class="sk">${k}</span></button>`)}
-    </div>
+  return html`<div class="streak-grid rise" role="group" aria-label="Streaks">
+    ${items.map(([v, k, aria]) => html`<button class="sg" onClick=${() => go('/today/quests?tab=streaks')} aria-label=${`${v} ${aria}`}>
+      <span class="sv">${fmt(v)}</span><span class="sk">${k}</span></button>`)}
   </div>`;
 }
 
@@ -327,7 +345,7 @@ export function Reminder({ s, t }) {
   if ((days == null && started >= 3) || days > 14) {
     return html`<button class="card amber reminder rise" onClick=${() => go('/more/backup')}>
       <span class="ic"><${Glyph} name="backup" /></span>
-      <div class="grow"><div class="ttl">Backup Reminder</div>
+      <div class="grow"><div class="ttl">Back up your data</div>
         <div class="txt">${days == null ? 'You haven\u2019t backed up yet.' : `Last backup ${days} days ago.`} Your data lives only on this phone.
           Tap here, choose Back Up Now, then save the file to ${isAndroid ? 'Google Drive or Files' : 'iCloud Drive in Files'}.</div></div>
     </button>`;
@@ -352,8 +370,8 @@ export function InstallBanner({ s }) {
     ? (/CriOS/.test(navigator.userAgent) ? 'In Chrome, tap Share, then Add to Home Screen.' : 'In Safari, tap Share, then Add to Home Screen.')
     : 'In Chrome, tap ⋮, then Add to Home screen or Install app.';
   return html`<div class="card outline banner-install rise">
-    <span class="fi" style="width:34px;height:34px;color:#9c88ff"><${Glyph} name="install" /></span>
-    <div class="grow"><div style="font-weight:650">Install Forge</div><div class="small muted">${how} It opens full screen and works offline.</div>
+    <span class="fi"><${Glyph} name="install" /></span>
+    <div class="grow"><div class="ttl" style="font-weight:600">Install Forge</div><div class="small muted">${how} It opens full screen and works offline.</div>
       <div class="row mt8" style="gap:8px"><button class="btn small" onClick=${() => go('/more/help?topic=install')}>Step by step</button>
         <button class="btn small" onClick=${() => update((st) => { st.ui = { ...st.ui, installDismissed: true }; })}>Dismiss</button></div></div>
   </div>`;

@@ -10,7 +10,7 @@ import {
   proteinBaseWeight, latestBodyFat,
 } from '../nutrition/algo.js';
 import {
-  PageHead, ProfileButton, Header, Icon, Glyph, Seg, Field, NumInput, Toggle, go, back, toast, parseRoute,
+  PageHead, ProfileButton, Header, Icon, Glyph, Seg, Field, NumInput, Toggle, go, back, toast, parseRoute, stateColor,
 } from './components.js';
 import { hideKcal } from './dashboard.js';
 
@@ -60,8 +60,8 @@ export function Strategy() {
   return html`<div class="screen">
     <${PageHead} title="Strategy" right=${html`<${ProfileButton} />`} />
     ${due && html`<button class="card due-card" onClick=${() => go('/strategy/checkin')}>
-      <span class="due-ic"><${Glyph} name="strategy" /></span>
-      <div class="grow"><div class="due-t">Check-in ready</div><div class="due-s">See how last week went and whether your targets should change.</div></div>
+      <span class="due-ic" aria-hidden="true"></span>
+      <div class="grow"><div class="due-t">Weekly check-in ready</div><div class="due-s">See how last week went and whether your targets should change.</div></div>
       <${Icon} name="right" /></button>`}
     ${sf.maintainOnly && html`<div class="notice small">${SAFETY_TEXT[sf.reasons[0]]}</div>`}
 
@@ -74,8 +74,8 @@ export function Strategy() {
       </div>
       ${plan && html`<div class="mt16"><${WeekBars} plan=${plan} hide=${hidden} /></div>`}
       <div class="row mt16">
-        <button class="btn grow" onClick=${() => go('/strategy/program?new=1')}>New Program</button>
-        <button class="btn grow" disabled=${!p} onClick=${() => go(p?.mode === 'manual' ? '/strategy/manual' : '/strategy/program')}>Edit Program</button>
+        <button class="btn grow" onClick=${() => go('/strategy/program?new=1')}>New program</button>
+        <button class="btn grow" disabled=${!p} onClick=${() => go(p?.mode === 'manual' ? '/strategy/manual' : '/strategy/program')}>Edit program</button>
       </div>
     </div>
 
@@ -84,7 +84,6 @@ export function Strategy() {
       <div class="row between">
         <div><div class="pc-t">${GOALS[g.type]?.title || 'Goal'}</div>
           <div class="pc-s">${['lose', 'gain'].includes(g.type) && g.goalWeight ? `To ${fmt(g.goalWeight, 0)} lb` : g.type === 'recomp' ? 'Hold weight while building muscle' : 'Hold your weight steady'}</div></div>
-        <span class="goal-ic"><${Glyph} name="target" /></span>
       </div>
       ${g.type !== 'maintain' && html`<div class="grid3 mt16">
         <div><div class="tiny muted">Rate</div><div class="b num">${signed(weeklyLb(g.type, g.ratePct, w), 2)} lb/wk</div></div>
@@ -94,8 +93,8 @@ export function Strategy() {
       ${eta && !eta.reached && html`<p class="small muted mt12" style="margin-bottom:0">Likely finish: ${fmtDate(eta.date, { noRelative: true })} to ${fmtDate(eta.dateLate, { noRelative: true })}. Real progress is rarely a straight line.</p>`}
       ${eta?.reached && html`<p class="small mt12" style="margin-bottom:0">You've reached your goal weight. Set a new goal, or switch to maintenance to hold it.</p>`}
       <div class="row mt16">
-        <button class="btn grow" onClick=${() => go('/strategy/goal?new=1')}>New Goal</button>
-        <button class="btn grow" onClick=${() => go('/strategy/goal')}>Edit Goal</button>
+        <button class="btn grow" onClick=${() => go('/strategy/goal?new=1')}>New goal</button>
+        <button class="btn grow" onClick=${() => go('/strategy/goal')}>Edit goal</button>
       </div>
     </div>
 
@@ -130,8 +129,8 @@ export function Flow({ step, steps, title, onBack, children, cta, ctaDisabled, o
   return html`<div class="screen flow">
     <header class="flow-head">
       <button class="nav-back" aria-label="Back" onClick=${onBack}><${Icon} name="left" /></button>
-      <div class="flow-prog"><i style=${`width:${((step + 1) / steps) * 100}%`}></i></div>
-      <span class="tiny muted num">${step + 1}/${steps}</span>
+      <div class="flow-prog" role="progressbar" aria-valuenow=${step + 1} aria-valuemax=${steps}><i style=${`width:${((step + 1) / steps) * 100}%`}></i></div>
+      <span class="tiny muted num">${step + 1} of ${steps}</span>
     </header>
     ${title && html`<h1 class="flow-title">${title}</h1>`}
     <div class="flow-body">${children}</div>
@@ -143,7 +142,7 @@ export function Flow({ step, steps, title, onBack, children, cta, ctaDisabled, o
 }
 export function Choice({ on, onClick, title, sub, glyph, color, badge }) {
   return html`<button class=${cls('choice', on && 'on')} aria-pressed=${!!on} onClick=${() => { haptic(); onClick(); }}>
-    ${glyph && html`<span class="ch-ic" style=${color ? `color:${color}` : ''}><${Glyph} name=${glyph} /></span>`}
+    ${glyph && html`<span class="ch-ic" style=${stateColor(color) ? `color:${color}` : ''}><${Glyph} name=${glyph} /></span>`}
     <div class="grow"><div class="ch-t">${title}${badge && html` <span class="tag accent">${badge}</span>`}</div>${sub && html`<div class="ch-s">${sub}</div>`}</div>
     <span class="ch-radio"></span>
   </button>`;
@@ -399,7 +398,7 @@ export function ManualProgram() {
     go('/strategy');
   };
   return html`<div class="screen">
-    <${Header} backTo="" title="Manual Program" sub="Set your own daily targets. Forge keeps estimating your expenditure but won't change these." />
+    <${Header} backTo="" title="Manual program" sub="Set your own daily targets. Forge keeps estimating your expenditure but won't change these." />
     <label class="toggle-row card"><span class="grow"><b>Different targets by day</b></span><${Toggle} checked=${perDay} onChange=${setPerDay} label="Different by day" /></label>
     ${perDay && html`<div class="day-pick mb16">${MON.map((d) => html`<button class=${cls(d === day && 'on')} onClick=${() => setDay(d)}>${DAY_NAMES[d].slice(0, 3)}</button>`)}</div>`}
     <div class="card">

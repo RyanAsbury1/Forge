@@ -50,9 +50,9 @@ export const TOGGLES = [
 
 export function TrackFields({ tr, set }) {
   return html`
-    <${TrackRow} glyph="drop" color="var(--water)" title="Water Target" value=${tr.water} options=${WATER_OPTIONS} onChange=${(v) => set({ water: v })} />
-    <${TrackRow} glyph="moon" color="#9a7bff" title="Sleep Target" value=${tr.sleep} options=${SLEEP_OPTIONS} onChange=${(v) => set({ sleep: v })} />
-    <${TrackRow} glyph="shoe" color="#7f95ff" title="Daily Steps" value=${tr.steps} options=${STEP_OPTIONS} onChange=${(v) => set({ steps: v })} />
+    <${TrackRow} glyph="drop" color="var(--water)" title="Water target" value=${tr.water} options=${WATER_OPTIONS} onChange=${(v) => set({ water: v })} />
+    <${TrackRow} glyph="moon" color="#9a7bff" title="Sleep target" value=${tr.sleep} options=${SLEEP_OPTIONS} onChange=${(v) => set({ sleep: v })} />
+    <${TrackRow} glyph="shoe" color="#7f95ff" title="Daily steps" value=${tr.steps} options=${STEP_OPTIONS} onChange=${(v) => set({ steps: v })} />
     <div style="padding:4px 2px">
       ${TOGGLES.map(([k, label, g, c]) => html`<div class="toggle-row">
         <span class="rc-ic"><${Glyph} name=${g} color=${c} /></span><span class="rt">${label}</span>
@@ -139,7 +139,7 @@ export function Onboarding() {
       <div class="tagline">Eat with a plan.<br /><span>Train with a purpose.</span></div>
       <p class="muted center" style="max-width:320px;margin:18px auto 0">Nutrition that adapts to your real data, and training built around the muscles you care about. Everything stays on your phone.</p>
     </div></div>
-    <div class="ob-foot"><button class="btn primary xl" onClick=${() => setI(1)}>Get Started <${Icon} name="arrow" /></button></div></div>`;
+    <div class="ob-foot"><button class="btn primary xl" onClick=${() => setI(1)}>Get started<${Icon} name="arrow" /></button></div></div>`;
   }
 
   let title = '';

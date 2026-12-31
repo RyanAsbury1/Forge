@@ -215,12 +215,12 @@ export function NutrientsSheet({ open, onClose, entries }) {
 }
 
 // ---------- Diary ----------
-const MACRO_TINT = { protein: '#29b6f6', carbs: '#ff6f3c', fat: '#ffd23f' };
+const MACRO_TINT = { protein: 'var(--protein)', carbs: 'var(--carbs)', fat: 'var(--fat)' };
 // Avatar tinted by the food's main source of calories.
 export function FoodAvatar({ name, n }) {
   const k = n ? [['protein', n.protein * 4], ['carbs', n.carbs * 4], ['fat', n.fat * 9]].sort((x, y) => y[1] - x[1])[0] : null;
   const c = k && k[1] > 0 ? MACRO_TINT[k[0]] : null;
-  return html`<span class="food-av" style=${c ? `background:${c}26;color:${c}` : ''} aria-hidden="true">${(name || '?').trim().charAt(0).toUpperCase()}</span>`;
+  return html`<span class="food-av" style=${c ? `background:color-mix(in srgb, ${c} 16%, transparent);color:${c}` : ''} aria-hidden="true">${(name || '?').trim().charAt(0).toUpperCase()}</span>`;
 }
 export const MacroPills = ({ n }) => html`<span class="row" style="gap:8px;display:inline-flex">
   <span class="mp p">P ${fmt(n.protein)}</span><span class="mp c">C ${fmt(n.carbs)}</span><span class="mp f">F ${fmt(n.fat)}</span></span>`;

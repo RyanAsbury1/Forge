@@ -1,12 +1,12 @@
 import {
-  html, render, Component, useState, isAndroid, isIOS,
+  html, render, Component, useState, useEffect, isAndroid, isIOS,
 } from './lib.js';
 import { initStore, useStore, update } from './store.js';
 import { applyTheme } from './theme.js';
 import { useRoute, Dock } from './ui/components.js';
 import { runCheckInIfDue } from './nutrition/algo.js';
 import { ensurePinned } from './motivation.js';
-import { QuickActions } from './ui/quick.js';
+import { LogSheet } from './ui/quick.js';
 import { SheetHost } from './ui/checkin.js';
 import { Onboarding } from './ui/onboarding.js';
 import { Dashboard, CustomizeDashboard } from './ui/dashboard.js';
@@ -62,7 +62,12 @@ function App() {
   const state = useStore();
   const { path } = useRoute();
   const [quick, setQuick] = useState(false);
-  if (!state.onboarded) return html`<${Guard}><${Onboarding} /></${Guard}>`;
+  // Any change of screen (including the back button) closes the Log sheet.
+  useEffect(() => { setQuick(false); }, [path]);
+  if (!state.onboarded) {
+    document.body.classList.add('no-dock');
+    return html`<${Guard}><${Onboarding} /></${Guard}>`;
+  }
   const Screen = ROUTES.find(([p]) => path.startsWith(p))?.[1] || Dashboard;
   // Full-screen flows (workout, logger, goal and program setup) hide the tab bar.
   const full = ['/train/workout', '/log', '/strategy/goal', '/strategy/program'].some((p) => path.startsWith(p));
@@ -72,7 +77,7 @@ function App() {
   return html`<div class="app">
     <${Guard} key=${path}><${Screen} /></${Guard}>
     <${Dock} path=${path} onPlus=${() => setQuick(true)} />
-    <${QuickActions} open=${quick} onClose=${() => setQuick(false)} />
+    <${LogSheet} open=${quick} onClose=${() => setQuick(false)} />
     <${SheetHost} />
   </div>`;
 }
