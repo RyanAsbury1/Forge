@@ -18,7 +18,6 @@ import { CustomFood, RecipeEditor } from './ui/food.js';
 import {
   Strategy, GoalFlow, ProgramFlow, ManualProgram, CheckIn,
 } from './ui/strategy.js';
-import { go } from './ui/components.js';
 import { Train, EditRoutine } from './ui/train.js';
 import { Builder } from './ui/builder.js';
 import { Workout } from './ui/workout.js';
@@ -40,8 +39,6 @@ const ROUTES = [
   ['/train/build', Builder], ['/train/workout', Workout], ['/train/edit', EditRoutine], ['/train', Train],
   ['/progress', Progress], ['/more', More],
 ];
-// Old links (v5 bookmarks, quest actions) land on their new homes.
-const REDIRECTS = { '/today': '/dash', '/food/add': '/log' };
 
 document.documentElement.classList.toggle('android', isAndroid);
 document.documentElement.classList.toggle('ios', isIOS);
@@ -66,7 +63,6 @@ function App() {
   const { path } = useRoute();
   const [quick, setQuick] = useState(false);
   if (!state.onboarded) return html`<${Guard}><${Onboarding} /></${Guard}>`;
-  if (REDIRECTS[path]) { setTimeout(() => go(REDIRECTS[path] + location.hash.slice(1 + path.length)), 0); return null; }
   const Screen = ROUTES.find(([p]) => path.startsWith(p))?.[1] || Dashboard;
   // Full-screen flows (workout, logger, goal and program setup) hide the tab bar.
   const full = ['/train/workout', '/log', '/strategy/goal', '/strategy/program'].some((p) => path.startsWith(p));
@@ -94,14 +90,19 @@ function checkIn() {
 async function main() {
   await initStore();
   checkIn();
-  render(html`<${App} />`, document.getElementById('app'));
+  const root = document.getElementById('app');
+  render(html`<${Guard}><${App} /></${Guard}>`, root);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') checkIn();
   });
-  // Started: tell the startup guard in index.html (which also registers the offline worker).
-  window.__forgeOK = true;
-  document.getElementById('boot-fail')?.remove();
-  try { sessionStorage.removeItem('forge-repair'); } catch (e) { /* private mode */ }
+  // Started only once something is on screen: then tell the startup guard in index.html (which
+  // also registers the offline worker). An empty screen is reported instead of staying black.
+  setTimeout(() => {
+    if (!root.childElementCount) { window.__forgeFail?.(`Forge started but the screen stayed empty (${location.hash || 'no address'}).`); return; }
+    window.__forgeOK = true;
+    document.getElementById('boot-fail')?.remove();
+    try { sessionStorage.removeItem('forge-repair'); } catch (e) { /* private mode */ }
+  }, 2000);
 }
 
 main();

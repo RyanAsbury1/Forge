@@ -5,11 +5,22 @@ import { useStore, getPhoto } from '../store.js';
 
 // ---- Hash router with push/pop transitions and scroll memory ----
 const routeListeners = new Set();
+// Old addresses (the v5 Home Screen icon opens #/today, old quest links, bookmarks) map straight to
+// their new screens. Done here, not with a redirect after drawing, so a launch never renders an empty page.
+const REDIRECTS = { '/today': '/dash', '/food/add': '/log' };
 export function parseRoute() {
   const raw = location.hash.replace(/^#/, '') || '/dash';
-  const [path, qs] = raw.split('?');
+  const [p, qs] = raw.split('?');
+  const path = REDIRECTS[p] || p;
   return { path, params: Object.fromEntries(new URLSearchParams(qs || '')) };
 }
+// Show the new address too, without adding a history step or firing a hashchange.
+function tidyHash() {
+  const raw = location.hash.replace(/^#/, '');
+  const p = raw.split('?')[0];
+  if (REDIRECTS[p]) history.replaceState(history.state, '', `#${REDIRECTS[p]}${raw.slice(p.length)}`);
+}
+tidyHash();
 const depth = (p) => p.split('/').filter(Boolean).length;
 const scrollMemory = {};
 let currentPath = parseRoute().path;
@@ -24,6 +35,7 @@ function setNav(dir) {
 }
 
 window.addEventListener('hashchange', () => {
+  tidyHash();
   const next = parseRoute();
   if (next.path === currentPath) { routeListeners.forEach((l) => l(next)); return; }
   scrollMemory[currentPath] = window.scrollY;
@@ -43,6 +55,9 @@ export function useRoute() {
   const [r, setR] = useState(parseRoute());
   useEffect(() => {
     routeListeners.add(setR);
+    // The address may have changed between the first draw and subscribing: catch up.
+    const now = parseRoute();
+    setR((r) => (r.path === now.path && JSON.stringify(r.params) === JSON.stringify(now.params) ? r : now));
     return () => routeListeners.delete(setR);
   }, []);
   return r;

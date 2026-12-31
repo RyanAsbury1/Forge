@@ -3,7 +3,7 @@
   "name": "Forge",
   "short_name": "Forge",
   "description": "Adaptive nutrition coaching and RP-style hypertrophy training, with quests, streaks, Ghost Mode and a built-in coach.",
-  "start_url": "./#/today",
+  "start_url": "./#/dash",
   "scope": "./",
   "display": "standalone",
   "display_override": ["standalone"],
